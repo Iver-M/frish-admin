@@ -2,11 +2,7 @@
 .report-detail__crumb { align-items: center; color: #5e7a8e; display: flex; font-size: 13px; gap: 12px; }
 .report-detail__crumb a { align-items: center; color: #07537c; display: inline-flex; font-weight: 700; gap: 6px; }
 .report-detail__summary { align-items: center; display: flex; justify-content: space-between; gap: 16px; }.report-detail__summary h2 { color: #173d56; font-size: clamp(24px, 3vw, 31px); margin-top: 3px; }.report-detail__summary p:last-child { color: #6f8594; font-size: 14px; margin-top: 5px; }
-.market-report-detail .report-detail__summary { background: #244a84; border-radius: 14px; box-shadow: 0 8px 20px rgba(36, 74, 132, .12); color: #fff; padding: 20px 24px; }
-.market-report-detail .report-detail__summary .workspace-kicker { color: #dcecff; }
-.market-report-detail .report-detail__summary h2 { color: #fff; }
-.market-report-detail .report-detail__summary p:last-child { color: #e0edfa; }
-.market-report-detail .report-detail__summary > .status-badge { background: #fff; box-shadow: 0 2px 8px rgba(12, 38, 74, .16); }
+.admin-layout__content > .market-report-detail.page { max-width: 1120px; }
 .report-detail__layout { align-items: start; display: grid; gap: 14px; grid-template-columns: minmax(0, 1.75fr) minmax(250px, .9fr); }.report-detail__main { display: grid; gap: 14px; }.report-detail__side { display: grid; gap: 14px; }
 .detail-card { background: #fff; border: 1px solid #2e6892; border-radius: 14px; overflow: hidden; }.detail-card header { border-bottom: 1px solid #bed1df; padding: 14px 18px; }.detail-card header span { align-items: center; color: #183d55; display: flex; font-size: 15px; font-weight: 800; gap: 8px; }.detail-card header svg { color: #6686a2; }.detail-card__body { padding: 18px; }
 .detail-facts { display: grid; gap: 16px; }.detail-facts--vendor { grid-template-columns: 1fr 1fr; }.detail-facts--vendor a { color: #07537c; font-size: 13px; font-weight: 700; grid-column: 1 / -1; }.detail-facts--inspection { grid-template-columns: 1fr 1fr; margin-bottom: 14px; }.detail-fact { min-width: 0; position: relative; }.detail-fact--with-icon { padding-left: 25px; }.detail-fact dt { color: #6d8494; font-size: 12px; }.detail-fact dd { color: #263c4a; font-size: 14px; font-weight: 700; line-height: 1.4; margin: 4px 0 0; }.detail-fact__icon { color: #5c7f97; left: 0; position: absolute; top: 3px; }.detail-fact__icon svg { display: block; height: 18px; width: 18px; }
