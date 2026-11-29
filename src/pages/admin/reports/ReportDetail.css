@@ -80,3 +80,15 @@
 .action-history span { font-size: 12px; }
 .location-integrity__map-heading span,
 .location-integrity__map-heading a { font-size: 12px; }
+
+.case-more { margin: 12px 18px; }
+.case-more summary { color: #22536f; cursor: pointer; font-weight: 700; padding: 8px 0; }
+.case-more summary:focus-visible { outline: 2px solid #07537c; outline-offset: 2px; }
+.lgu-evidence { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.lgu-evidence img { max-width: 20rem; object-fit: contain; }
+.lgu-evidence p { margin-top: 10px; }
+.lgu-evidence a { text-decoration: underline; }
+.market-report-detail .case-more { margin-inline: 0; }
+.market-report-detail .case-more dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.market-report-detail .detail-field { max-width: 48rem; }
+.market-report-detail .report-detail__layout > * { min-width: 0; }
