@@ -1,22 +1,27 @@
 import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
+import StatusBadge from '../../../components/StatusBadge.jsx'
 import { caseReason } from '../reports/lguReports.js'
 import '../consumer-intake/ConsumerIntake.css'
 
 export default function LguCaseInformation({ source, title, status, reference, market, vendor, reason, updatedAt, consumerCase }) {
   return <>
     <header>
-      <div><p className="workspace-kicker">{source}</p><h2>{title}</h2></div>
-      <span className="prototype-badge" role="status">{status}</span>
+      <div><h2>{title}</h2><p className="workspace-kicker">{source}</p></div>
+      <StatusBadge status={status.toLowerCase()} label={status} />
     </header>
     <dl>
       <Fact label="Case reference" value={reference} />
       <Fact label="Market" value={market} />
       <Fact label="Vendor or stall" value={vendor} />
-      <Fact label="Reason" value={caseReason(reason)} />
-      {consumerCase && <Fact label="Accepted" value={formatConsumerDate(consumerCase.promotedAt)} />}
-      <Fact label="Last recorded update" value={formatConsumerDate(updatedAt)} />
-      {consumerCase && <Fact label="Record version" value={consumerCase.version} />}
+      {reason?.trim() && <Fact label="Reason" value={caseReason(reason)} />}
     </dl>
+    {(consumerCase?.promotedAt || updatedAt) && <details className="case-more">
+      <summary>More details</summary>
+      <dl>
+        {consumerCase?.promotedAt && <Fact label="Accepted" value={formatConsumerDate(consumerCase.promotedAt)} />}
+        {updatedAt && <Fact label="Last recorded update" value={formatConsumerDate(updatedAt)} />}
+      </dl>
+    </details>}
   </>
 }
 
