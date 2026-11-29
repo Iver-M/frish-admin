@@ -37,6 +37,8 @@ import {
   normalizeReportRecord,
   reportSourceLabel,
 } from '../../../utils/reportRecord.js'
+import LguCaseInformation from '../authority-cases/LguCaseInformation.jsx'
+import { isLguReportVisible, vendorOrStall } from './lguReports.js'
 import './ReportDetail.css'
 
 const PUBLIC_CONCLUSIONS = [
@@ -72,8 +74,8 @@ export default function ReportDetail() {
     return subscribeRecord('users', creatorUid, setCreatorProfile, () => setCreatorProfile(null))
   }, [isBfarAdmin, isFirebaseEnabled, liveReport?.createdBy?.uid])
 
+  const record = isFirebaseEnabled ? liveReport : getReports().find((item) => item.id === reportId)
   const report = useMemo(() => {
-    const record = isFirebaseEnabled ? liveReport : getReports().find((item) => item.id === reportId)
     if (!record) return record
     const normalized = normalizeReportRecord(record)
     if (!creatorProfile) return normalized
@@ -85,14 +87,17 @@ export default function ReportDetail() {
         email: creatorProfile.email || normalized.createdBy?.email || '',
       },
     }
-  }, [creatorProfile, isFirebaseEnabled, liveReport, reportId])
+  }, [creatorProfile, record])
 
+  if (!isBfarAdmin && liveReport && liveReport.id !== reportId) return <main className="report-detail page">Loading report…</main>
   if (isFirebaseEnabled && liveReport === undefined) return <main className="report-detail page">Loading report…</main>
   if (!report) return <Navigate to="/reports" replace />
 
   return isBfarAdmin
     ? <BfarReportReview report={report} user={user} error={error} isFirebaseEnabled={isFirebaseEnabled} />
-    : <LguReportAction report={report} user={user} error={error} />
+    : isLguReportVisible(report, user)
+      ? <LguReportAction key={reportId} report={report} user={user} error={error} updatedAt={record.updatedAt} />
+      : <Navigate to="/reports" replace />
 }
 
 function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
@@ -548,7 +553,7 @@ function ReporterOutcome({
   </div>
 }
 
-function LguReportAction({ report, user, error }) {
+function LguReportAction({ report, user, error, updatedAt }) {
   const caseResolved = report.status === 'resolved'
   const caseAcknowledged = ['under-lgu-action', 'resolved'].includes(report.status)
   const [action, setAction] = useState(report.lguAction || '')
@@ -669,23 +674,26 @@ function LguReportAction({ report, user, error }) {
 
   return <>
   <main className="report-detail page market-report-detail">
-    <Crumb label="Back to escalated reports" report={report} />
-    <Summary report={report} kicker="LGU ESCALATED CASE" statusOverride={report.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : undefined} />
+    <div className="report-detail__crumb"><Link to="/reports"><FiArrowLeft /> Back to escalated reports</Link></div>
+    <section className="intake-panel intake-detail">
+      <LguCaseInformation
+        source={report.sourceType === 'inspector' ? 'INSPECTOR ESCALATION' : `${reportSourceLabel(report)} REPORT`.toUpperCase()}
+        title={titleOf(report)}
+        status={report.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : statusLabel(report.status).replace('Lgu', 'LGU')}
+        reference={getReportCode(report)}
+        market={marketOf(report)}
+        vendor={vendorOrStall(report)}
+        reason={report.reason}
+        updatedAt={updatedAt}
+      />
+    </section>
     <div className="report-detail__layout">
       <div className="report-detail__main">
-        <InfoCard title="Vendor information" icon={FiUser}>
-          <div className="detail-facts detail-facts--vendor">
-            <Fact label="Vendor Name" value={report.vendorName || 'Not recorded'} />
-            <Fact label="Assigned inspector" value={report.assignedInspectorName || 'Awaiting assignment'} />
-            <Fact label="Market" value={marketOf(report)} icon={<FiMapPin />} />
-            <Fact label="Report source" value={report.sourceType || 'Inspector'} />
-          </div>
-        </InfoCard>
         <InfoCard title="Inspection information" icon={FiShield}>
-          <div className="detail-facts detail-facts--inspection">
-            <Fact label="Report title" value={titleOf(report)} />
-            <Fact label="Received" value={formatDate(report.createdAt || report.date)} icon={<FiCalendar />} />
-          </div>
+          <dl className="detail-facts detail-facts--inspection">
+            <Fact label="Assigned inspector" value={report.assignedInspectorName || 'Awaiting assignment'} />
+            <Fact label="Submitted" value={formatDate(report.createdAt)} icon={<FiCalendar />} />
+          </dl>
           <p>{report.description || report.issue || 'No inspection details recorded.'}</p>
         </InfoCard>
         {report.assessment && <InspectionEvidence assessment={report.assessment} />}
@@ -701,7 +709,6 @@ function LguReportAction({ report, user, error }) {
       </div>
       <aside className="report-detail__side">
         <InfoCard title="Action history" icon={FiClock}><History report={report} /></InfoCard>
-        <InfoCard title="Report metadata" icon={FiFileText}><dl className="metadata"><Fact label="Date received" value={formatDate(report.createdAt || report.date)} /><Fact label="Market" value={marketOf(report)} /><Fact label="Status" value={statusLabel(report.status)} /></dl></InfoCard>
       </aside>
     </div>
   </main>

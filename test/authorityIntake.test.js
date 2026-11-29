@@ -33,7 +33,8 @@ test('Consumer Intake is BFAR-only while forwarded Authority Cases are available
 test('Consumer and Inspector workflows share one visible Report Management module without merging storage', () => {
   assert.match(sidebarSource, /label: 'Report Management'/)
   assert.doesNotMatch(sidebarSource, /label: 'Consumer Reports'|label: 'Authority Cases'/)
-  assert.match(reportsSource, /label: isBfarAdmin \? 'Inspector Reports' : 'Inspector Escalations'/)
+  assert.match(reportsSource, /label: 'Inspector Reports'/)
+  assert.match(reportsSource, /isBfarAdmin \? <BfarReports \/> : <EscalatedReports \/>/)
   assert.match(reportsSource, /label: 'Consumer Intake'/)
   assert.match(reportsSource, /label: 'Consumer Cases'/)
   assert.match(reportsSource, /<ConsumerIntake embedded/)

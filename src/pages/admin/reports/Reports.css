@@ -70,6 +70,9 @@
 .report-filter--active { background: #07537c; color: #fff; }
 .market-workspace .table-card { border-color: #2d6594; border-radius: 14px; }
 .market-workspace .table-card__table { font-size: 13px; }
+.reports-page--market .intake-detail > header .workspace-kicker { color: #22536f; }
+.escalated-case .bfar-report-card__top > div { min-width: 0; overflow-wrap: anywhere; }
+.escalated-case footer .btn { margin-inline-start: auto; }
 .market-workspace .table-card__table thead th { background: #edf3f8; color: #22536f; font-size: 11px; padding: 14px; }
 .market-workspace .table-card__table tbody td { padding: 15px 14px; }
 .reports-person { display: grid; gap: 3px; min-width: 126px; }

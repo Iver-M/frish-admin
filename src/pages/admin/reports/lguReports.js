@@ -1,0 +1,103 @@
+import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
+import { getReportCode } from '../../../utils/reportCode.js'
+import { normalizeReportRecord, reportSourceLabel } from '../../../utils/reportRecord.js'
+
+export const LGU_STATUSES = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'forwarded-lgu', label: 'Awaiting LGU action' },
+  { value: 'under-lgu-action', label: 'Under LGU action' },
+  { value: 'resolved', label: 'Resolved' },
+]
+
+export function isLguReportVisible(report, user) {
+  return report.marketId === user?.marketId
+    && LGU_STATUSES.slice(1).some(({ value }) => value === report.status)
+}
+
+export function vendorOrStall(report) {
+  return report.stallNumber
+    ? [report.vendorName === 'Vendor not recorded' ? '' : report.vendorName, `Stall ${report.stallNumber}`].filter(Boolean).join(' · ')
+    : report.vendorName
+}
+
+export function caseReason(reason) {
+  return String(reason || '').replace(/_/g, ' ').trim().replace(/\b\w/g, (letter) => letter.toUpperCase()).replace(/\bLgu\b/g, 'LGU') || 'Not recorded'
+}
+
+export function lguCaseRows(reports, consumerCases, user) {
+  const reportRows = reports.map(normalizeReportRecord).filter(report => isLguReportVisible(report, user)).map(report => ({
+    key: `report:${report.id}`,
+    type: 'inspector',
+    sourceLabel: report.sourceType === 'consumer' ? 'Legacy Consumer report' : `${reportSourceLabel(report)} report`,
+    reference: getReportCode(report),
+    title: report.title,
+    market: report.assignedMarket,
+    vendor: vendorOrStall(report),
+    reason: caseReason(report.reason),
+    description: report.description,
+    status: report.status,
+    updatedAt: report.updatedAt,
+    submittedAt: report.createdAt,
+    searchFields: [report.id, report.vendorName, report.stallNumber, report.assignedInspectorName, report.assessment?.fishType],
+    csvVendor: report.vendorName,
+    csvSource: report.sourceType,
+    csvInspector: report.assignedInspectorName,
+    path: `/reports/${encodeURIComponent(report.id)}`,
+    action: report.status === 'resolved' ? 'View decision' : 'Review & decide',
+  }))
+
+  const consumerRows = consumerCases.filter(record => record.marketId === user?.marketId
+    && ['forwarded_lgu', 'resolved'].includes(record.status)).map(record => ({
+    key: `case:${record.id}`,
+    type: 'consumer',
+    sourceLabel: 'Consumer case',
+    reference: record.id,
+    title: record.title,
+    market: record.assignedMarket,
+    vendor: record.vendorOrStall || 'Vendor not recorded',
+    reason: caseReason(record.reason),
+    status: record.status.replace('_', '-'),
+    updatedAt: record.updatedAt || record.createdAt,
+    searchFields: [record.reason],
+    csvVendor: record.vendorOrStall,
+    csvSource: 'consumer',
+    path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}`,
+    action: 'Open case',
+  }))
+
+  return [...reportRows, ...consumerRows].sort((a, b) => timestampValue(b.updatedAt) - timestampValue(a.updatedAt))
+}
+
+export function filterLguCases(rows, query, source, status) {
+  const search = query.trim().toLowerCase()
+  return rows.filter(row => (source === 'all' || row.type === source)
+    && (status === 'all' || row.status === status)
+    && [row.reference, row.title, row.market, row.vendor, row.reason, ...row.searchFields].join(' ').toLowerCase().includes(search))
+}
+
+export function lguExportRow(row) {
+  return [row.reference, row.title, row.csvVendor, row.market, row.csvSource, row.csvInspector, statusLabel(row.status), formatConsumerDate(row.submittedAt)]
+    .map(value => typeof value === 'string' && /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? `'${value}` : value)
+}
+
+export function timestampValue(value) {
+  return value?.toMillis?.() || (typeof value === 'string' ? Date.parse(value) || 0 : 0)
+}
+
+export function statusLabel(status) {
+  return status.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export const REPORT_EXPORT_HEADERS = ['Report code', 'Title', 'Vendor', 'Market', 'Source', 'Inspector', 'Status', 'Submitted']
+
+export function downloadReportsCsv(rows) {
+  const contents = [REPORT_EXPORT_HEADERS, ...rows]
+    .map((row) => row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(','))
+    .join('\r\n')
+  const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `frish-reports-${new Date().toISOString().slice(0, 10)}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
