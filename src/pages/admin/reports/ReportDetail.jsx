@@ -579,14 +579,15 @@ function LguInspectionEvidence({ assessment }) {
   return <InfoCard title="Inspection evidence" icon={FiImage}>
     <div className="lgu-evidence">
       {imageUrl && <img className="inspection-evidence__image" src={imageUrl} alt="Inspection photo" />}
-      <div>
-        <dl className="detail-facts">
-          <Fact label="Photo estimate" value={<StatusBadge status={hasEstimate ? tones[freshness] : 'unknown'} label={hasEstimate ? freshness : 'Uncertain estimate'} />} />
-          {fishType !== 'Not recorded' && <Fact label="Fish species" value={fishType} />}
-        </dl>
-        {assessment.localImagePath && !imageUrl && <p>The inspection photo is stored on the inspection device.</p>}
-        <p>{position.state === 'missing' ? 'Inspection location unavailable.' : position.label + '.'} <a href={map.openUrl} target="_blank" rel="noreferrer">{position.state === 'missing' ? 'View market reference on map' : 'View recorded inspection location'}</a></p>
-      </div>
+      <dl className="detail-facts lgu-evidence__facts">
+        <Fact label="Photo estimate" value={<StatusBadge status={hasEstimate ? tones[freshness] : 'unknown'} label={hasEstimate ? freshness : 'Uncertain estimate'} />} />
+        {fishType !== 'Not recorded' && <Fact label="Fish species" value={fishType} />}
+        <Fact label="Inspection location" value={<>
+          {position.state === 'missing' ? 'Not recorded' : position.label}
+          <a href={map.openUrl} target="_blank" rel="noreferrer">{position.state === 'missing' ? 'View market reference on map' : 'View recorded inspection location'}</a>
+        </>} />
+      </dl>
+      {!imageUrl && <p>{assessment.localImagePath ? 'Photo stored on the inspection device.' : 'No inspection photo available.'}</p>}
     </div>
     {readings.length > 0 && <details className="case-more"><summary>More details</summary>
       <dl className="detail-facts">{readings.map(([label, value]) => <Fact key={label} label={label} value={value} />)}</dl>
@@ -740,12 +741,32 @@ function LguReportAction({ report, user, error, updatedAt }) {
     </div>
     {report.assessment && <LguInspectionEvidence assessment={report.assessment} />}
     <InfoCard title="Administrative action" icon={FiCheckCircle}>
-      {caseResolved && <p className="workflow-guidance">This decision has been submitted to BFAR-NCR and is now read-only.</p>}
-      {!caseResolved && !caseAcknowledged && <p className="workflow-guidance">BFAR-NCR has formally escalated this case. Acknowledge receipt first so BFAR and the reporter can see that Pasig LGU has received it.</p>}
-      {!caseResolved && caseAcknowledged && <p className="workflow-guidance">Receipt is acknowledged and the case is under LGU action. Choose the enforcement response and document the reason before sending the final decision.</p>}
-      <label className="detail-field"><span>Action taken</span><select value={action} disabled={caseResolved || !caseAcknowledged} onChange={(event) => setAction(event.target.value)}><option value="">Select an action…</option><option value="warning">Issue a written warning</option><option value="remove">Remove product from sale</option><option value="suspend">Suspend vendor operations</option></select></label>
-      <label className="detail-field"><span>Remarks</span><textarea value={remarks} disabled={caseResolved || !caseAcknowledged} onChange={(event) => setRemarks(event.target.value)} placeholder="Add your decision and instructions for the vendor…" /></label>
-      <div className="detail-actions"><Link className="btn btn-outline btn-sm" to="/reports">Back to reports</Link>{!caseResolved && !caseAcknowledged && <button className="btn btn-primary btn-sm" disabled={isSaving} onClick={() => { setDecisionError(''); setAcknowledgeOpen(true) }}><FiCheckCircle /> Acknowledge case</button>}{!caseResolved && caseAcknowledged && <button className="btn btn-primary btn-sm" disabled={!action || remarks.trim().length < 10 || isSaving} onClick={() => { setDecisionError(''); setConfirmOpen(true) }}><FiSend /> Submit final decision</button>}</div>
+      {caseResolved ? (
+        <dl className="detail-facts lgu-decision">
+          <Fact label="Recorded decision" value={report.lguAction ? actionLabel(report.lguAction) : 'Not recorded'} />
+          <Fact label="Remarks" value={report.lguRemarks || 'Not recorded'} />
+        </dl>
+      ) : caseAcknowledged ? (
+        <div className="lgu-action">
+          <label className="detail-field"><span>Action taken</span>
+            <select value={action} onChange={event => setAction(event.target.value)}>
+              <option value="">Select an action</option>
+              <option value="warning">Issue a written warning</option>
+              <option value="remove">Remove product from sale</option>
+              <option value="suspend">Suspend vendor operations</option>
+            </select>
+          </label>
+          <label className="detail-field"><span>Remarks</span>
+            <textarea value={remarks} onChange={event => setRemarks(event.target.value)} placeholder="Explain your decision in at least 10 characters." />
+          </label>
+          <button className="btn btn-primary btn-sm" disabled={!action || remarks.trim().length < 10 || isSaving} onClick={() => { setDecisionError(''); setConfirmOpen(true) }}><FiSend /> Submit final decision</button>
+        </div>
+      ) : (
+        <div className="lgu-action">
+          <p>Acknowledge receipt to record your decision.</p>
+          <button className="btn btn-primary btn-sm" disabled={isSaving} onClick={() => { setDecisionError(''); setAcknowledgeOpen(true) }}><FiCheckCircle /> Acknowledge case</button>
+        </div>
+      )}
       {message && <p className="bfar-review-status">{message}</p>}
     </InfoCard>
   </main>

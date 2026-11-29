@@ -58,9 +58,14 @@ function AuthorityCasesView({ caseId, embedded }) {
   if (!isBfarAdmin && !isMarketAdmin) return null
   const Root = embedded ? 'section' : 'main'
   if (!AUTHORITY_CASES_RUNTIME_ENABLED) return <Root className={`consumer-intake ${embedded ? 'consumer-intake--embedded' : 'page'}`}><div className="intake-disclosure"><strong>Authority Cases are disabled.</strong><span>{AUTHORITY_RUNTIME_MESSAGE}</span></div></Root>
-  return <Root className={`consumer-intake ${embedded ? 'consumer-intake--embedded' : 'page'}`}><div className={`intake-disclosure ${AUTHORITY_CASES_IS_CLOUD ? 'intake-disclosure--live' : ''}`}><div><strong>{AUTHORITY_CASES_IS_CLOUD ? 'Configured for Consumer cloud-test cases' : 'Local Consumer authority emulator'}</strong><span>{isMarketAdmin ? '' : 'Accepted Consumer concerns are kept separate from Inspector reports. '}This page updates automatically from Firestore while reporter identity and contact details remain protected.</span></div></div>
+  return <Root className={`consumer-intake ${embedded ? 'consumer-intake--embedded' : 'page'}`}><div className={`intake-disclosure ${AUTHORITY_CASES_IS_CLOUD ? 'intake-disclosure--live' : ''}`}><div>
+      {isMarketAdmin ? <>
+        <strong>Consumer cases · {AUTHORITY_CASES_IS_CLOUD ? 'shared test environment' : 'local test environment'}</strong>
+        <span>This case updates automatically. The reporter’s identity and contact details stay private.</span>
+      </> : <><strong>{AUTHORITY_CASES_IS_CLOUD ? 'Configured for Consumer cloud-test cases' : 'Local Consumer authority emulator'}</strong><span>Accepted Consumer concerns are kept separate from Inspector reports. This page updates automatically from Firestore while reporter identity and contact details remain protected.</span></>}
+    </div></div>
     {!lguView && location.state?.alreadyPromoted && <div className="intake-alert intake-alert--info">This concern was already accepted; the existing authority case was opened without creating a duplicate.</div>}
-    {!user?.consumerPermissions?.cases && <div className="intake-alert" role="status">Portal access does not grant Consumer permissions. The backend requires signed active staff claims for the approved test environment.</div>}
+    {!user?.consumerPermissions?.cases && <div className="intake-alert" role="status">{isMarketAdmin ? 'Your account needs permission to view Consumer cases in this test environment.' : 'Portal access does not grant Consumer permissions. The backend requires signed active staff claims for the approved test environment.'}</div>}
     <button className="btn btn-outline" disabled={loadState === 'loading'} onClick={reload}>Refresh recorded cases</button>
     {error && <div className="intake-alert" role="alert">{error}</div>}
     {loadState === 'loading' ? <p className="intake-state" role="status">Loading authority cases…</p> : error ? null : loadState === 'waiting' ? (

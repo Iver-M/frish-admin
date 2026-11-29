@@ -88,29 +88,30 @@ export default function AuthorityCaseActions({ record, user, lguView }) {
     // would discard an unconfirmed command even when its response was lost.
     return false
   }
+  const marketAdmin = user?.role === 'market_admin'
   return <section className="authority-case-actions" aria-label="Consumer case actions" aria-busy={pending}>
     <h3>Actions</h3>
-    <p>Every action is checked by the Consumer backend against your signed role, current account, market, assignment and case version.</p>
+    <p>{marketAdmin ? 'You can record a resolution if your account has permission for this market and the case is still awaiting action.' : 'Every action is checked by the Consumer backend against your signed role, current account, market, assignment and case version.'}</p>
     {error && <p role="alert">{error}</p>}
-    {confirmed && <p role="status">Server confirmed {CASE_ACTIONS[Object.keys(CASE_ACTIONS).find(name => CASE_ACTIONS[name].to === confirmed.status)]?.label} (version {confirmed.version}). {record.version < confirmed.version ? 'Waiting for the recorded case to update…' : 'The recorded case is up to date.'}</p>}
+    {confirmed && <p role="status">{marketAdmin ? 'Action confirmed: ' : 'Server confirmed '}{CASE_ACTIONS[Object.keys(CASE_ACTIONS).find(name => CASE_ACTIONS[name].to === confirmed.status)]?.label} {!marketAdmin && `(version ${confirmed.version})`}. {record.version < confirmed.version ? 'Waiting for the recorded case to update…' : 'The recorded case is up to date.'}</p>}
     {!command && journalReady && !(confirmed && record.version < confirmed.version) && <>
       {actions.includes('assign_inspector') && <label>Active inspector<select className="select-input" value={inspectorId} onChange={event => setInspectorId(event.target.value)}><option value="">Select an inspector</option>{inspectors.map(item => <option key={item.id} value={item.id}>{item.name || item.displayName || 'Inspector'}</option>)}</select></label>}
       {inspectorError && <p role="alert">{inspectorError}</p>}
       <div className="intake-actions">{actions.map(transition => <button key={transition} className="btn btn-primary" disabled={pending || (transition === 'assign_inspector' && (!inspectorId || Boolean(inspectorError)))} onClick={() => prepare(transition)}>{CASE_ACTIONS[transition].label}</button>)}</div>
-      {!actions.length && <p>{record.status === 'forwarded_lgu' ? 'Resolution requires an authorized LGU account with the signed lgu role. BFAR cannot resolve this case.' : 'No workflow action is available for this signed role and recorded status.'}</p>}
+      {!actions.length && <p>{marketAdmin ? 'No action is available for your account on this case.' : record.status === 'forwarded_lgu' ? 'Resolution requires an authorized LGU account with the signed lgu role. BFAR cannot resolve this case.' : 'No workflow action is available for this signed role and recorded status.'}</p>}
     </>}
     {command && attempted.current && !pending && <div role="status">
       {needsSignIn ? (
         <button className="btn btn-primary" onClick={logout}>Sign in again</button>
       ) : (
         <>
-          <p>This request has not been confirmed. Retrying sends the same request ID, version and payload. Review the recorded case before abandoning a request; it may already have completed.</p>
+          <p>This request has not been confirmed. {marketAdmin ? 'Retry to check the same action.' : 'Retrying sends the same request ID, version and payload.'} Review the recorded case before abandoning a request; it may already have completed.</p>
           <button className="btn btn-primary" onClick={submit}>Retry same action</button>
         </>
       )}
       <button className="btn btn-outline" onClick={() => { try { journal.current.clear(); setCommand(null); setError(''); setNeedsSignIn(false) } catch { setError('Unable to clear the retained request. Keep this tab and retry later.') } }}>Abandon retained request</button>
     </div>}
-    <ConfirmDialog open={Boolean(command) && !attempted.current} title={command ? `${CASE_ACTIONS[command.transition].label}?` : 'Confirm action'} message={`Apply this action to recorded version ${command?.expectedVersion ?? ''}? Only a confirmed server response establishes completion.`} confirmLabel="Confirm action" pendingLabel="Waiting for server…" pending={pending} onConfirm={submit} onClose={() => { if (!busy.current) setCommand(null) }} />
+    <ConfirmDialog open={Boolean(command) && !attempted.current} title={command ? `${CASE_ACTIONS[command.transition].label}?` : 'Confirm action'} message={marketAdmin ? 'Record the resolution for this case?' : `Apply this action to recorded version ${command?.expectedVersion ?? ''}? Only a confirmed server response establishes completion.`} confirmLabel="Confirm action" pendingLabel="Waiting for server…" pending={pending} onConfirm={submit} onClose={() => { if (!busy.current) setCommand(null) }} />
     {pending && <p role="status">Waiting for server confirmation…</p>}
   </section>
 }
