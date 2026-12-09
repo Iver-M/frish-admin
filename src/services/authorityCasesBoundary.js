@@ -11,7 +11,8 @@ export const AUTHORITY_CASES_RUNTIME_ENABLED = authorityRuntimeMode !== 'disable
 export const AUTHORITY_CASES_IS_CLOUD = authorityRuntimeMode === 'cloud_test'
 export const AUTHORITY_RUNTIME_MESSAGE = consumerRuntime.message
 const LGU_CASES_COLLECTION = 'authorityLguCaseViews'
-const LGU_CASE_STATUSES = ['forwarded_lgu', 'resolved']
+// Case flow contract 1.1.0; `resolved` is kept for cases the LGU closed under 1.0.0.
+const LGU_CASE_STATUSES = ['forwarded_lgu', 'lgu_decided', 'closed_lgu_action', 'resolved']
 const LGU_CLAIM_ROLES = ['lgu', 'lgu_admin', 'market_admin']
 export const isLguCaseRef = value => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
@@ -189,6 +190,27 @@ export function subscribeAuthorityCase(caseId, onData, onError = () => {}, onWai
     },
     onError,
   )
+}
+
+const FINDINGS_FIELDS = ['caseVersion', 'inspectedAt', 'violationObserved', 'violationCategories', 'recommendedAction', 'notes', 'createdAt']
+const DECISION_FIELDS = ['caseVersion', 'action', 'remarks', 'createdAt']
+
+function latestRecord(snapshot, caseId, fields) {
+  return snapshot.docs.map(item => item.data())
+    .filter(data => data?.schemaVersion === '1.0' && data.caseId === caseId && Number.isSafeInteger(data.caseVersion))
+    .sort((a, b) => b.caseVersion - a.caseVersion)
+    .map(data => Object.fromEntries(fields.map(field => [field, data[field]])))[0] || null
+}
+
+// BFAR-only review of Inspector findings and the LGU decision. Subject hashes stay server-side.
+export async function getCaseReviewRecords(caseId, user = null) {
+  requireAuthorityCasesRuntime()
+  if (user?.role !== 'bfar_admin' || user.consumerPermissions?.role !== 'bfar_admin' || !/^[A-Za-z0-9_-]{1,128}$/.test(caseId || '')) {
+    throw Object.assign(new Error('Only BFAR can review case records.'), { code: 'permission-denied' })
+  }
+  const read = name => getDocs(query(collection(db, name), where('caseId', '==', caseId)))
+  const [findings, decisions] = await Promise.all([read('authorityInvestigationReports'), read('authorityLguDecisions')])
+  return { findings: latestRecord(findings, caseId, FINDINGS_FIELDS), decision: latestRecord(decisions, caseId, DECISION_FIELDS) }
 }
 
 export function authorityErrorMessage(error) {

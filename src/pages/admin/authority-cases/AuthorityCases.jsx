@@ -5,6 +5,7 @@ import { AUTHORITY_CASES_IS_CLOUD, AUTHORITY_CASES_RUNTIME_ENABLED, AUTHORITY_RU
 import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
 import AuthorityCaseActions from './AuthorityCaseActions.jsx'
 import AuthorityEvidenceViewer from './AuthorityEvidenceViewer.jsx'
+import CaseReviewRecords from './CaseReviewRecords.jsx'
 import LguCaseInformation from './LguCaseInformation.jsx'
 import ConsumerWorkflow from '../consumer-intake/ConsumerWorkflow.jsx'
 import '../consumer-intake/ConsumerIntake.css'
@@ -114,9 +115,10 @@ function CaseDetail({ record, user, lguView, backPath }) {
       </dl>
       <p className="intake-privacy">Reporter contacts are protected; LGU and Inspectors do not receive reporter identity, email, or Consumer UID. The case remains linked to a Consumer scan even when evidence is unavailable. This general authority view contains no precise GPS, image data, Storage path, local URI, public URL, or temporary model result.</p>
       </>}
-      {user?.role === 'bfar_admin' && user.consumerPermissions?.role === 'bfar_admin' && (
+      {user?.role === 'bfar_admin' && user.consumerPermissions?.role === 'bfar_admin' && <>
         <AuthorityEvidenceViewer record={record} user={user} />
-      )}
+        <CaseReviewRecords record={record} user={user} />
+      </>}
       <AuthorityCaseActions key={`${record.caseId}:${user?.uid}`} record={record} user={user} lguView={lguView} />
       <div className="intake-actions">
         <Link className="btn btn-outline" to={backPath}>{user?.role === 'market_admin' ? 'Back to escalated reports' : 'Back to authority cases'}</Link>

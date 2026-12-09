@@ -124,5 +124,16 @@ function isActiveProfile(profile) { return String(profile.accountStatus || profi
 function statusLabel(value) { return String(value || 'unknown').replace(/_/g, ' ') }
 function authorityActorLabel(role) { return role === 'inspector' ? 'Assigned Inspector' : role === 'lgu' ? 'Pasig LGU Admin' : 'BFAR-NCR Admin' }
 function authorityActionLabel(transition) {
-  return ({ assign_inspector: 'Assigned Consumer case', start_investigation: 'Started Consumer case validation', forward_to_lgu: 'Forwarded Consumer case to LGU', close_no_violation: 'Closed Consumer case without violation', resolve: 'Resolved Consumer case' })[transition] || 'Updated Consumer authority case'
+  return ({
+    assign_inspector: 'Assigned Consumer case',
+    close_without_investigation: 'Closed Consumer case without investigation',
+    start_investigation: 'Started Consumer case validation',
+    submit_investigation: 'Submitted Consumer case findings',
+    forward_to_lgu: 'Forwarded Consumer case to LGU',
+    close_no_violation: 'Closed Consumer case without violation',
+    close_with_warning: 'Closed Consumer case with a warning',
+    record_lgu_decision: 'Recorded LGU decision on Consumer case',
+    close_after_lgu: 'Closed Consumer case after LGU action',
+    resolve: 'Resolved Consumer case',
+  })[transition] || 'Updated Consumer authority case'
 }

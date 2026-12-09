@@ -24,30 +24,72 @@ export function consumerPermissions(claims = {}, mode = 'disabled') {
     cases: Boolean(active && ['bfar_admin', 'lgu', 'lgu_admin', 'market_admin'].includes(claims.role)) }
 }
 
-const FORWARDING_WORKFLOW = [
+// Case flow contract 1.1.0 (FRISH docs/planning/authority-case-flow-contract-v1.1.0.md).
+const REVIEW_STEPS = [
   ['prototype_saved', 'Saved'],
   ['submitted', 'Accepted'],
   ['assigned', 'Inspector assigned'],
   ['in_progress', 'Investigation'],
-  ['forwarded_lgu', 'Forwarded to LGU'],
-  ['resolved', 'Resolved'],
+  ['investigation_submitted', 'Findings submitted'],
 ]
+const FORWARDING_WORKFLOW = [
+  ...REVIEW_STEPS,
+  ['forwarded_lgu', 'Forwarded to LGU'],
+  ['lgu_decided', 'LGU decision'],
+  ['closed_lgu_action', 'Closed'],
+]
+const BFAR_CLOSURES = {
+  closed_no_violation: 'Closed — no violation',
+  closed_with_warning: 'Closed — warning issued',
+}
 
 export function consumerWorkflow(status) {
   if (status === 'rejected') return [FORWARDING_WORKFLOW[0], ['rejected', 'Not accepted']]
-  if (status === 'closed_no_violation') {
-    return [...FORWARDING_WORKFLOW.slice(0, 4), ['closed_no_violation', 'Closed — no violation']]
+  if (status === 'closed_without_investigation') {
+    return [...REVIEW_STEPS.slice(0, 2), ['closed_without_investigation', 'Closed — no investigation']]
+  }
+  if (Object.hasOwn(BFAR_CLOSURES, status)) return [...REVIEW_STEPS, [status, BFAR_CLOSURES[status]]]
+  // Cases the LGU closed under contract 1.0.0 skipped the findings and BFAR closing steps.
+  if (status === 'resolved') {
+    return [...REVIEW_STEPS.slice(0, 4), ['forwarded_lgu', 'Forwarded to LGU'], ['resolved', 'Resolved']]
   }
   return FORWARDING_WORKFLOW
 }
 
-
+// `details` names the payload the backend requires: findings or an LGU decision.
 export const CASE_ACTIONS = Object.freeze({
-  assign_inspector: { from: 'submitted', to: 'assigned', roles: ['bfar_admin'], label: 'Assign inspector' },
-  start_investigation: { from: 'assigned', to: 'in_progress', roles: ['bfar_admin', 'inspector'], label: 'Start investigation' },
-  forward_to_lgu: { from: 'in_progress', to: 'forwarded_lgu', roles: ['bfar_admin', 'inspector'], label: 'Forward to LGU' },
-  close_no_violation: { from: 'in_progress', to: 'closed_no_violation', roles: ['bfar_admin'], label: 'Close — no violation' },
-  resolve: { from: 'forwarded_lgu', to: 'resolved', roles: ['lgu'], label: 'Record resolution' },
+  assign_inspector: { from: 'submitted', to: 'assigned', roles: ['bfar_admin'], label: 'Assign inspector', details: null },
+  close_without_investigation: { from: 'submitted', to: 'closed_without_investigation', roles: ['bfar_admin'], label: 'Close without investigation', details: null },
+  start_investigation: { from: 'assigned', to: 'in_progress', roles: ['bfar_admin', 'inspector'], label: 'Start investigation', details: null },
+  submit_investigation: { from: 'in_progress', to: 'investigation_submitted', roles: ['inspector'], label: 'Submit investigation', details: 'findings' },
+  forward_to_lgu: { from: 'investigation_submitted', to: 'forwarded_lgu', roles: ['bfar_admin'], label: 'Forward to LGU', details: null },
+  close_no_violation: { from: 'investigation_submitted', to: 'closed_no_violation', roles: ['bfar_admin'], label: 'Close — no violation', details: null },
+  close_with_warning: { from: 'investigation_submitted', to: 'closed_with_warning', roles: ['bfar_admin'], label: 'Close — warning issued', details: null },
+  record_lgu_decision: { from: 'forwarded_lgu', to: 'lgu_decided', roles: ['lgu'], label: 'Record LGU decision', details: 'lgu_decision' },
+  close_after_lgu: { from: 'lgu_decided', to: 'closed_lgu_action', roles: ['bfar_admin'], label: 'Close case', details: null },
+})
+
+export const LGU_ACTIONS = Object.freeze({
+  warning: 'Warning',
+  orientation: 'Orientation',
+  confiscation: 'Confiscation',
+  stall_closure: 'Stall closure',
+  other: 'Other action',
+})
+
+export const VIOLATION_CATEGORIES = Object.freeze({
+  spoiled_fish: 'Spoiled fish',
+  suspected_chemical_treatment: 'Suspected chemical treatment',
+  improper_storage: 'Improper storage',
+  mislabeling: 'Mislabeling',
+  unsanitary_conditions: 'Unsanitary conditions',
+  other: 'Other',
+})
+
+export const RECOMMENDED_ACTIONS = Object.freeze({
+  none: 'No action',
+  bfar_warning: 'BFAR warning',
+  refer_to_lgu: 'Refer to LGU',
 })
 
 export function permittedCaseActions(record, actor) {
