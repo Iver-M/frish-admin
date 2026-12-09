@@ -51,12 +51,13 @@ function retryButton(element) {
   return [element.props.children].flat(Infinity).map(retryButton).find(Boolean)
 }
 
+const decision = { action: 'orientation', remarks: 'Vendor attended the orientation.' }
 for (const outcome of ['accepted', 'lost', 'replacement']) {
-  test('retained resolution across case remount: ' + outcome, async () => {
+  test('retained LGU decision across case remount: ' + outcome, async () => {
     const values = new Map()
     const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) }
     const journal = transitions.transitionJournal(storage, 'cloud_test:synthetic:' + record.caseId)
-    const command = transitions.createCaseCommand(record, 'resolve')
+    const command = transitions.createCaseCommand(record, 'record_lgu_decision', null, undefined, decision)
     journal.save(command)
     const http = Promise.withResolvers()
     const dispatched = Promise.withResolvers()
@@ -69,14 +70,14 @@ for (const outcome of ['accepted', 'lost', 'replacement']) {
     const pending = retryButton(first.render(record)).props.onClick()
     await dispatched.promise
     first.unmount()
-    const retained = outcome === 'replacement' ? transitions.createCaseCommand(record, 'resolve') : command
+    const retained = outcome === 'replacement' ? transitions.createCaseCommand(record, 'record_lgu_decision', null, undefined, decision) : command
     journal.save(retained)
     const next = mount(storage, send)
-    const resolved = { ...record, status: 'resolved', version: 5 }
+    const resolved = { ...record, status: 'lgu_decided', version: 5 }
     try {
       assert.ok(retryButton(next.render(resolved)))
       if (outcome === 'lost') http.reject(new TypeError('response lost'))
-      else http.resolve({ ok: true, status: 200, json: async () => ({ result: { schemaVersion: '1.0', outcome: 'accepted', caseId: record.caseId, status: 'resolved', version: 5 } }) })
+      else http.resolve({ ok: true, status: 200, json: async () => ({ result: { schemaVersion: '1.0', outcome: 'accepted', caseId: record.caseId, status: 'lgu_decided', version: 5 } }) })
       await pending
       assert.deepEqual(journal.read(), outcome === 'accepted' ? null : retained)
       assert.equal(Boolean(retryButton(next.render(resolved))), outcome !== 'accepted')

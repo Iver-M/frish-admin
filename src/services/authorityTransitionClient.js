@@ -1,4 +1,4 @@
-import { CASE_ACTIONS } from './consumerAuthorityPolicy.js'
+import { CASE_ACTIONS, LGU_ACTIONS, RECOMMENDED_ACTIONS, VIOLATION_CATEGORIES } from './consumerAuthorityPolicy.js'
 
 export const CLOUD_TRANSITION_ENDPOINT = 'https://asia-southeast1-frish-app2026.cloudfunctions.net/transitionAuthorityCase'
 const LOCAL_PATH = '/frish-app2026/asia-southeast1/transitionAuthorityCase'
@@ -12,17 +12,44 @@ export function approvedTransitionEndpoint(endpoint, mode) {
   } catch { return false }
 }
 function failure(code, details) { return Object.assign(new Error('Consumer authority request failed.'), { code, details }) }
-export function createCaseCommand(record, transition, assignment = null, requestId = globalThis.crypto.randomUUID()) {
+export function createCaseCommand(record, transition, assignment = null, requestId = globalThis.crypto.randomUUID(), details = null) {
   if (!Object.hasOwn(CASE_ACTIONS, transition) || !/^[A-Za-z0-9_-]{1,128}$/.test(record?.caseId || '')
     || !Number.isSafeInteger(record.version) || record.version < 1 || record.version >= Number.MAX_SAFE_INTEGER
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) throw failure('invalid-argument')
   if (transition === 'assign_inspector') {
     if (!assignment || !validText(assignment.inspectorId, 128) || !validText(assignment.inspectorName, 120)) throw failure('invalid-argument')
   } else if (assignment !== null) throw failure('invalid-argument')
-  return Object.freeze({ schemaVersion: '1.0', requestId, caseId: record.caseId,
-    expectedVersion: record.version, transition, assignment: assignment ? Object.freeze({ inspectorId: assignment.inspectorId, inspectorName: assignment.inspectorName }) : null, reasonCode: 'workflow' })
+  const base = { schemaVersion: '1.0', requestId, caseId: record.caseId,
+    expectedVersion: record.version, transition, assignment: assignment ? Object.freeze({ inspectorId: assignment.inspectorId, inspectorName: assignment.inspectorName }) : null, reasonCode: 'workflow' }
+  const kind = CASE_ACTIONS[transition].details
+  if (!kind) {
+    if (details !== null) throw failure('invalid-argument')
+    return Object.freeze(base)
+  }
+  // Schema 1.1 carries details. Validation mirrors the backend so an invalid form never reaches it.
+  const normalized = kind === 'lgu_decision' ? lguDecision(details) : investigationFindings(details)
+  if (!normalized) throw failure('invalid-argument')
+  return Object.freeze({ ...base, schemaVersion: '1.1', details: normalized })
 }
 function validText(value, max) { return typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value) }
+// Staff notes may contain line breaks; other control characters are rejected.
+function noteText(value, min, max) { return typeof value === 'string' && value === value.trim() && value.length >= min && value.length <= max && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(value) }
+function exactKeys(value, keys) { return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)) }
+function lguDecision(value) {
+  if (!exactKeys(value, ['action', 'remarks']) || !Object.hasOwn(LGU_ACTIONS, value.action) || !noteText(value.remarks, 10, 500)) return null
+  return Object.freeze({ action: value.action, remarks: value.remarks })
+}
+function investigationFindings(value) {
+  if (!exactKeys(value, ['inspectedAt', 'violationObserved', 'violationCategories', 'recommendedAction', 'notes'])) return null
+  const { inspectedAt, violationObserved, violationCategories: categories, recommendedAction, notes } = value
+  if (typeof inspectedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(inspectedAt)
+    || !Number.isFinite(Date.parse(inspectedAt)) || new Date(inspectedAt).toISOString() !== inspectedAt
+    || typeof violationObserved !== 'boolean' || !Array.isArray(categories)
+    || new Set(categories).size !== categories.length || !categories.every(item => Object.hasOwn(VIOLATION_CATEGORIES, item))
+    || violationObserved !== (categories.length > 0) || !Object.hasOwn(RECOMMENDED_ACTIONS, recommendedAction)
+    || (!violationObserved && recommendedAction !== 'none') || !noteText(notes, 0, 1000)) return null
+  return Object.freeze({ inspectedAt, violationObserved, violationCategories: Object.freeze([...categories]), recommendedAction, notes })
+}
 
 const confirmations = new EventTarget()
 
@@ -33,7 +60,7 @@ export function transitionJournal(storage, scope) {
       const saved = storage.getItem(key)
       if (!saved) return null
       const value = JSON.parse(saved)
-      const command = createCaseCommand({ caseId: value.caseId, version: value.expectedVersion }, value.transition, value.assignment, value.requestId)
+      const command = createCaseCommand({ caseId: value.caseId, version: value.expectedVersion }, value.transition, value.assignment, value.requestId, value.details ?? null)
       if (JSON.stringify(value) !== JSON.stringify(command)) throw failure('invalid-argument')
       return command
     },

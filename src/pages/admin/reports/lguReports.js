@@ -6,6 +6,7 @@ export const LGU_STATUSES = [
   { value: 'all', label: 'All statuses' },
   { value: 'forwarded-lgu', label: 'Awaiting LGU action' },
   { value: 'under-lgu-action', label: 'Under LGU action' },
+  { value: 'under-review', label: 'Decision sent to BFAR' },
   { value: 'resolved', label: 'Resolved' },
 ]
 
@@ -47,7 +48,7 @@ export function lguCaseRows(reports, consumerCases, user) {
   }))
 
   const consumerRows = consumerCases.filter(record => record.marketId === user?.marketId
-    && ['forwarded_lgu', 'resolved'].includes(record.status)).map(record => ({
+    && ['forwarded_lgu', 'lgu_decided', 'closed_lgu_action', 'resolved'].includes(record.status)).map(record => ({
     key: `case:${record.id}`,
     type: 'consumer',
     sourceLabel: 'Consumer case',
@@ -56,7 +57,7 @@ export function lguCaseRows(reports, consumerCases, user) {
     market: record.assignedMarket,
     vendor: record.vendorOrStall || 'Vendor not recorded',
     reason: caseReason(record.reason),
-    status: record.status.replace('_', '-'),
+    status: LGU_ROW_STATUS[record.status],
     updatedAt: record.updatedAt || record.createdAt,
     searchFields: [record.reason],
     csvVendor: record.vendorOrStall,
@@ -67,6 +68,15 @@ export function lguCaseRows(reports, consumerCases, user) {
 
   return [...reportRows, ...consumerRows].sort((a, b) => timestampValue(b.updatedAt) - timestampValue(a.updatedAt))
 }
+
+// LGU view of Consumer case statuses (case flow contract 1.1.0). After the LGU
+// records its decision the case waits for BFAR-NCR, which the LGU sees as resolved.
+const LGU_ROW_STATUS = Object.freeze({
+  forwarded_lgu: 'forwarded-lgu',
+  lgu_decided: 'under-review',
+  closed_lgu_action: 'resolved',
+  resolved: 'resolved',
+})
 
 export function filterLguCases(rows, query, source, status) {
   const search = query.trim().toLowerCase()

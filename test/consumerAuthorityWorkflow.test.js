@@ -35,17 +35,25 @@ test('portal profile role alone never establishes signed Consumer permissions', 
   assert.deepEqual(consumerPermissions({ ...claims, role: 'market_admin' }, 'cloud_test'), { role: 'market_admin', intake: false, cases: true })
 })
 
-test('actions follow backend role, status, assignment and version restrictions; BFAR cannot resolve', () => {
+test('actions follow backend role, status, assignment and version restrictions; BFAR cannot record the LGU decision', () => {
   const bfar = { role: 'bfar_admin' }
-  assert.deepEqual(permittedCaseActions(record, bfar), ['assign_inspector'])
+  assert.deepEqual(permittedCaseActions(record, bfar), ['assign_inspector', 'close_without_investigation'])
   assert.deepEqual(permittedCaseActions({ ...record, status: 'assigned' }, bfar), ['start_investigation'])
-  assert.deepEqual(permittedCaseActions({ ...record, status: 'in_progress' }, bfar), ['forward_to_lgu', 'close_no_violation'])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'in_progress' }, bfar), [])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'in_progress', assignedInspectorId: 'i1' }, { role: 'inspector', uid: 'i1' }), ['submit_investigation'])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'investigation_submitted' }, bfar), ['forward_to_lgu', 'close_no_violation', 'close_with_warning'])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'investigation_submitted', assignedInspectorId: 'i1' }, { role: 'inspector', uid: 'i1' }), [])
   assert.deepEqual(permittedCaseActions({ ...record, status: 'forwarded_lgu' }, bfar), [])
   assert.deepEqual(permittedCaseActions({ ...record, status: 'forwarded_lgu' }, { role: 'market_admin' }), [])
-  assert.deepEqual(permittedCaseActions({ ...record, status: 'forwarded_lgu' }, { role: 'lgu' }), ['resolve'])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'forwarded_lgu' }, { role: 'lgu' }), ['record_lgu_decision'])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'lgu_decided' }, { role: 'lgu' }), [])
+  assert.deepEqual(permittedCaseActions({ ...record, status: 'lgu_decided' }, bfar), ['close_after_lgu'])
   assert.deepEqual(permittedCaseActions({ ...record, status: 'assigned', assignedInspectorId: 'i1' }, { role: 'inspector', uid: 'i2' }), [])
   assert.deepEqual(permittedCaseActions({ ...record, status: 'forwarded_lgu', marketId: 'other' }, { role: 'lgu' }), [])
-  assert.deepEqual(permittedCaseActions({ ...record, status: 'resolved' }, { role: 'lgu' }), [])
+  for (const status of ['resolved', 'closed_lgu_action', 'closed_no_violation', 'closed_with_warning', 'closed_without_investigation']) {
+    assert.deepEqual(permittedCaseActions({ ...record, status }, bfar), [])
+    assert.deepEqual(permittedCaseActions({ ...record, status }, { role: 'lgu' }), [])
+  }
   assert.deepEqual(permittedCaseActions({ ...record, version: undefined }, bfar), [])
 })
 
@@ -192,7 +200,8 @@ test('invalid commands cannot invent versions or assignments', () => {
   for (const version of [0, -1, 1.5, undefined, Number.MAX_SAFE_INTEGER]) assert.throws(() => createCaseCommand({ ...record, version }, 'assign_inspector', assignment, id))
   assert.throws(() => createCaseCommand(record, 'assign_inspector', null, id))
   assert.throws(() => createCaseCommand(record, 'assign_inspector', { ...assignment, inspectorName: '\nprivate' }, id))
-  assert.throws(() => createCaseCommand(record, 'resolve', assignment, id))
+  assert.throws(() => createCaseCommand(record, 'resolve', null, id))
+  assert.throws(() => createCaseCommand(record, 'forward_to_lgu', assignment, id))
   assert.throws(() => createCaseCommand(record, 'invented', null, id))
   assert.throws(() => createCaseCommand(record, 'constructor', null, id))
 })
@@ -254,8 +263,33 @@ test('report failure branches exclude the successful empty/list/detail branch an
 
 test('the report strip follows the recorded terminal branch', () => {
   const stages = status => consumerWorkflow(status).map(([key]) => key)
-  assert.deepEqual(stages('prototype_saved'), ['prototype_saved', 'submitted', 'assigned', 'in_progress', 'forwarded_lgu', 'resolved'])
+  const review = ['prototype_saved', 'submitted', 'assigned', 'in_progress', 'investigation_submitted']
+  assert.deepEqual(stages('prototype_saved'), [...review, 'forwarded_lgu', 'lgu_decided', 'closed_lgu_action'])
   assert.deepEqual(stages('rejected'), ['prototype_saved', 'rejected'])
-  assert.deepEqual(stages('closed_no_violation'), ['prototype_saved', 'submitted', 'assigned', 'in_progress', 'closed_no_violation'])
-  assert.equal(stages('resolved').at(-2), 'forwarded_lgu')
+  assert.deepEqual(stages('closed_without_investigation'), ['prototype_saved', 'submitted', 'closed_without_investigation'])
+  assert.deepEqual(stages('closed_no_violation'), [...review, 'closed_no_violation'])
+  assert.deepEqual(stages('closed_with_warning'), [...review, 'closed_with_warning'])
+  assert.deepEqual(stages('resolved'), ['prototype_saved', 'submitted', 'assigned', 'in_progress', 'forwarded_lgu', 'resolved'])
+})
+
+test('decision and findings commands use schema 1.1 and mirror backend validation', () => {
+  const forwarded = { ...record, status: 'forwarded_lgu', version: 5 }
+  const decision = { action: 'stall_closure', remarks: 'Stall closed pending sanitation.' }
+  const decided = createCaseCommand(forwarded, 'record_lgu_decision', null, id, decision)
+  assert.deepEqual(decided, { schemaVersion: '1.1', requestId: id, caseId: record.caseId, expectedVersion: 5,
+    transition: 'record_lgu_decision', assignment: null, reasonCode: 'workflow', details: decision })
+  for (const bad of [null, { ...decision, action: 'fine' }, { ...decision, remarks: 'short' }, { ...decision, remarks: ' padded remarks ' }, { ...decision, extra: true }]) {
+    assert.throws(() => createCaseCommand(forwarded, 'record_lgu_decision', null, id, bad))
+  }
+  assert.throws(() => createCaseCommand(forwarded, 'close_after_lgu', null, id, decision))
+  const findings = { inspectedAt: '2026-12-08T02:30:00.000Z', violationObserved: false, violationCategories: [], recommendedAction: 'none', notes: '' }
+  assert.equal(createCaseCommand(record, 'submit_investigation', null, id, findings).schemaVersion, '1.1')
+  assert.throws(() => createCaseCommand(record, 'submit_investigation', null, id, { ...findings, recommendedAction: 'refer_to_lgu' }))
+  assert.throws(() => createCaseCommand(record, 'submit_investigation', null, id, { ...findings, violationObserved: true }))
+  assert.equal(createCaseCommand(record, 'close_without_investigation', null, id).schemaVersion, '1.0')
+  const values = new Map()
+  const storage = { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) }
+  const journal = transitionJournal(storage, 'cloud_test:lgu:case')
+  journal.save(decided)
+  assert.deepEqual(journal.read(), decided)
 })

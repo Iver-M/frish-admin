@@ -3,8 +3,9 @@ import { auth, isAuthorityEmulatorEnabled } from './authorityFirebase.js'
 
 export const AUTHORITY_EVIDENCE_MAX_BYTES = 10 * 1024 * 1024
 export const AUTHORITY_EVIDENCE_TYPES = Object.freeze(['eyesAndSkin', 'gills'])
+// Open cases only (case flow contract 1.1.0); must match the backend list.
 export const AUTHORITY_EVIDENCE_ELIGIBLE_STATUSES = Object.freeze([
-  'submitted', 'assigned', 'in_progress', 'forwarded_lgu',
+  'submitted', 'assigned', 'in_progress', 'investigation_submitted', 'forwarded_lgu', 'lgu_decided',
 ])
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:5001/frish-app2026/asia-southeast1/getAuthorityCaseEvidence'

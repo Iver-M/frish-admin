@@ -69,7 +69,7 @@ const leakedFields = {
 }
 const lguQuery = {
   collection: 'authorityLguCaseViews',
-  constraints: [['marketId', '==', 'pasig'], ['status', 'in', ['forwarded_lgu', 'resolved']]],
+  constraints: [['marketId', '==', 'pasig'], ['status', 'in', ['forwarded_lgu', 'lgu_decided', 'closed_lgu_action', 'resolved']]],
 }
 
 function serverSnapshot(id, data) {
