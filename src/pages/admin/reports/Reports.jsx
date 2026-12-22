@@ -14,12 +14,12 @@ import ConsumerIntake from '../consumer-intake/ConsumerIntake.jsx'
 import AuthorityCases from '../authority-cases/AuthorityCases.jsx'
 import EscalatedReports from './EscalatedReports.jsx'
 import QueueTabs from '../../../components/QueueTabs.jsx'
-import { QUEUES, queueCounts, reportQueue, sortQueue, waitingLabel } from '../../../utils/reportWorkflow.js'
+import { bfarBadgeStatus, QUEUES, queueCounts, reportQueue, sortQueue, waitingLabel } from '../../../utils/reportWorkflow.js'
 import { statusLabel, timestampValue } from './lguReports.js'
 import './Reports.css'
 
 const LIVE_STATUSES = ['submitted', 'under-review', 'needs-revision', 'assigned', 'in progress', 'forwarded-lgu', 'under-lgu-action', 'resolved']
-const BFAR_FILTERS = [{ value: 'all', label: 'All reports' }, ...LIVE_STATUSES.map((value) => ({ value, label: statusLabel(value).replace('Lgu', 'LGU') }))]
+const BFAR_FILTERS = [{ value: 'all', label: 'All reports' }, ...LIVE_STATUSES.map((value) => ({ value, label: statusLabel(value) }))]
 const BFAR_VIEWS = [
   { value: 'inspector', label: 'Inspector Reports', icon: FiFileText },
   { value: 'consumer-intake', label: 'Consumer Intake', icon: FiInbox },
@@ -263,7 +263,7 @@ function ReportBoard({ reports, isLive, loading, loadError, queue, onClear, onOp
               <article className="bfar-report-card" key={report.id}>
                 <div className="bfar-report-card__top">
                   <div><strong>{getReportCode(report)}</strong><span>{report.assignedMarket}</span></div>
-                  <StatusBadge status={report.status} />
+                  <StatusBadge status={bfarBadgeStatus(report)} />
                 </div>
                 <h4>{report.title}</h4>
                 <div className="bfar-report-card__facts">

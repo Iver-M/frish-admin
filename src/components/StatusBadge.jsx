@@ -20,6 +20,7 @@ const STATUS_MAP = {
   'under-review': { label: 'Under BFAR Review', tone: 'info' },
   'needs-revision': { label: 'Needs Revision', tone: 'warning' },
   'under-lgu-action': { label: 'Under LGU Action', tone: 'warning' },
+  'conclusion-pending': { label: 'Conclusion not sent', tone: 'warning' },
   resolved: { label: 'Resolved', tone: 'success' },
   // Consumer authority case statuses (case flow contract 1.1.0).
   in_progress: { label: 'Investigation in progress', tone: 'warning' },
@@ -35,6 +36,10 @@ const STATUS_MAP = {
   'on-leave': { label: 'On Leave', tone: 'warning' },
   inactive: { label: 'Inactive', tone: 'neutral' },
   suspended: { label: 'Suspended', tone: 'danger' },
+}
+
+export function statusText(status) {
+  return STATUS_MAP[status]?.label || String(status || 'Submitted')
 }
 
 export default function StatusBadge({ status, label }) {

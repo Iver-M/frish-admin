@@ -16,7 +16,7 @@ import {
 } from 'react-icons/fi'
 import ActionReceiptModal from '../../../components/ActionReceiptModal.jsx'
 import ConfirmDialog from '../../../components/ConfirmDialog.jsx'
-import StatusBadge from '../../../components/StatusBadge.jsx'
+import StatusBadge, { statusText } from '../../../components/StatusBadge.jsx'
 import { getReports } from '../../../data/reports.js'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import {
@@ -39,7 +39,7 @@ import {
 } from '../../../utils/reportRecord.js'
 import LguCaseInformation from '../authority-cases/LguCaseInformation.jsx'
 import BfarWorkflowPanel, { WorkflowNote } from './BfarWorkflowPanel.jsx'
-import { CLOSE_OUTCOMES, noteError, NOTE_MAX } from '../../../utils/reportWorkflow.js'
+import { bfarBadgeStatus, CLOSE_OUTCOMES, noteError, NOTE_MAX, newestFirst } from '../../../utils/reportWorkflow.js'
 import { isLguReportVisible, vendorOrStall } from './lguReports.js'
 import './ReportDetail.css'
 
@@ -267,7 +267,7 @@ function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
         <InfoCard title="Current record" icon={FiUser}>
           <dl className="metadata">
             <Fact label="Assigned inspector" value={report.assignedInspectorName || 'Unassigned'} />
-            <Fact label="Status" value={statusLabel(report.status)} />
+            <Fact label="Status" value={statusText(bfarBadgeStatus(report))} />
             <Fact label="Submitted" value={formatDate(report.createdAt || report.date)} />
           </dl>
         </InfoCard>
@@ -655,7 +655,7 @@ function LguReportAction({ report, user, error, updatedAt }) {
       <LguCaseInformation
         source={report.sourceType === 'inspector' ? 'INSPECTOR ESCALATION' : `${reportSourceLabel(report)} REPORT`.toUpperCase()}
         title={titleOf(report)}
-        status={report.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : statusLabel(report.status).replace('Lgu', 'LGU')}
+        status={report.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : statusText(report.status)}
         reference={getReportCode(report)}
         market={marketOf(report)}
         vendor={vendorOrStall(report)}
@@ -764,22 +764,28 @@ function Crumb({ label, report }) {
 }
 
 function Summary({ report, kicker, statusOverride }) {
-  return <div className="report-detail__summary"><div><p className="workspace-kicker">{kicker}</p><h2>{titleOf(report)}</h2><p>{marketOf(report)} · Received {formatDate(report.createdAt || report.date)}</p></div><StatusBadge status={report.status || 'submitted'} label={statusOverride} /></div>
+  return <div className="report-detail__summary"><div><p className="workspace-kicker">{kicker}</p><h2>{titleOf(report)}</h2><p>{marketOf(report)} · Received {formatDate(report.createdAt || report.date)}</p></div><StatusBadge status={bfarBadgeStatus(report) || 'submitted'} label={statusOverride} /></div>
 }
 
 function History({ report }) {
+  const bfar = 'BFAR-NCR Admin'
+  const lgu = 'Pasig Public Market Admin'
+  const { reporterUpdate, bfarDecision, lguReturn, revisionRequest } = report
+  const entries = newestFirst([
+    reporterUpdate?.sentAt && ['Conclusion sent to reporter', [reporterUpdate.sentByName || bfar], reporterUpdate.sentAt],
+    bfarDecision && ['Closed by BFAR-NCR', [bfarDecision.decidedBy?.name || bfar, CLOSE_OUTCOMES[bfarDecision.outcome] || 'Outcome not recorded'], bfarDecision.decidedAt],
+    report.lguAction && ['LGU action completed', [report.resolvedBy?.name || lgu, actionLabel(report.lguAction)], report.resolvedAt || report.updatedAt],
+    lguReturn && ['Returned to BFAR-NCR', [lguReturn.returnedBy?.name || lgu], lguReturn.returnedAt],
+    report.lguAcknowledgedAt && ['Received by Pasig LGU', [report.lguAcknowledgedBy?.name || lgu], report.lguAcknowledgedAt],
+    report.forwardedAt && ['Forwarded to Pasig LGU', [report.forwardedBy?.name || bfar], report.forwardedAt],
+    revisionRequest && ['Revision requested', [revisionRequest.requestedBy?.name || bfar], revisionRequest.requestedAt],
+    report.inProgressAt && ['Field validation started', [report.assignedInspectorName || 'Assigned inspector'], report.inProgressAt],
+    report.assignedAt && [`Assigned to ${report.assignedInspectorName || 'inspector'}`, [], report.assignedAt],
+    report.bfarAcknowledgedAt && ['Received by BFAR-NCR', [report.reviewedBy?.name || bfar], report.bfarAcknowledgedAt],
+    ['Report submitted', [report.createdBy?.name || 'Field inspector'], report.createdAt || report.date],
+  ].filter(Boolean).map(([title, details, time]) => ({ title, details: [...details, formatDate(time)], at: timestampValue(time) || 0 })))
   return <ol className="action-history">
-    {report.reporterUpdate?.sentAt && <li><strong>Conclusion sent to reporter</strong><span>{report.reporterUpdate.sentByName || 'BFAR-NCR Admin'} · {formatDate(report.reporterUpdate.sentAt)}</span></li>}
-    {report.lguAction && <li><strong>LGU action completed</strong><span>{report.resolvedBy?.name || 'Pasig Public Market Admin'} · {actionLabel(report.lguAction)} · {formatDate(report.resolvedAt || report.updatedAt)}</span></li>}
-    {report.bfarDecision && <li><strong>Closed by BFAR-NCR</strong><span>{report.bfarDecision.decidedBy?.name || 'BFAR-NCR Admin'} · {CLOSE_OUTCOMES[report.bfarDecision.outcome] || 'Outcome not recorded'} · {formatDate(report.bfarDecision.decidedAt)}</span></li>}
-    {report.revisionRequest && <li><strong>Revision requested</strong><span>{report.revisionRequest.requestedBy?.name || 'BFAR-NCR Admin'} · {formatDate(report.revisionRequest.requestedAt)}</span></li>}
-    {report.lguReturn && <li><strong>Returned to BFAR-NCR</strong><span>{report.lguReturn.returnedBy?.name || 'Pasig Public Market Admin'} · {formatDate(report.lguReturn.returnedAt)}</span></li>}
-    {report.lguAcknowledgedAt && <li><strong>Received by Pasig LGU</strong><span>{report.lguAcknowledgedBy?.name || 'Pasig Public Market Admin'} · {formatDate(report.lguAcknowledgedAt)}</span></li>}
-    {report.forwardedAt && <li><strong>Forwarded to Pasig LGU</strong><span>{report.forwardedBy?.name || 'BFAR-NCR Admin'} · {formatDate(report.forwardedAt)}</span></li>}
-    {report.inProgressAt && <li><strong>Field validation started</strong><span>{report.assignedInspectorName || 'Assigned inspector'} · {formatDate(report.inProgressAt)}</span></li>}
-    {report.assignedAt && <li><strong>Assigned to {report.assignedInspectorName || 'inspector'}</strong><span>{formatDate(report.assignedAt)}</span></li>}
-    {report.bfarAcknowledgedAt && <li><strong>Received by BFAR-NCR</strong><span>{report.reviewedBy?.name || 'BFAR-NCR Admin'} · {formatDate(report.bfarAcknowledgedAt)}</span></li>}
-    <li><strong>Report submitted</strong><span>{report.createdBy?.name || 'Field inspector'} · {formatDate(report.createdAt || report.date)}</span></li>
+    {entries.map(({ title, details }) => <li key={title}><strong>{title}</strong><span>{details.join(' · ')}</span></li>)}
   </ol>
 }
 
@@ -825,7 +831,6 @@ function canonicalReportFields(report) {
 }
 function timestampValue(value) { return value?.toMillis?.() || (typeof value === 'string' ? Date.parse(value) || 0 : 0) }
 function formatDate(value) { const timestamp = timestampValue(value); return timestamp ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp)) : 'Not recorded' }
-function statusLabel(status) { return String(status || 'submitted').replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) }
 function evidenceValue(value) { return value === null || value === undefined || value === '' ? 'Not recorded' : String(value) }
 // The Inspector app saves 0 when no sensor is connected.
 function sensorReading(value, unit) {

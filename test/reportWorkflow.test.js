@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { isLguReportVisible } from '../src/pages/admin/reports/lguReports.js'
 import { hasSensorReading } from '../src/utils/reportRecord.js'
 import {
-  bfarReturnedWork, caseQueue, lguQueue, noteError, permittedReportActions, queueCounts, REPORT_ACTIONS, reportQueue, sortQueue, waitingLabel,
+  bfarBadgeStatus, bfarReturnedWork, caseQueue, lguQueue, newestFirst, noteError, permittedReportActions, queueCounts, REPORT_ACTIONS, reportQueue, sortQueue, waitingLabel,
 } from '../src/utils/reportWorkflow.js'
 
 const inspectorReport = (status, extra = {}) => ({ id: 'r1', sourceType: 'inspector', status, ...extra })
@@ -79,6 +79,17 @@ test('filler values from a missing sensor are not treated as a measurement', () 
   assert.equal(hasSensorReading({ temperature: '0 °C', humidity: '0%' }), false)
   assert.equal(hasSensorReading({ temperature: 0, humidity: 71 }), true)
   assert.equal(hasSensorReading({ temperature: '4.2 °C' }), true)
+})
+
+test('a decided report only looks finished to BFAR once its conclusion is sent', () => {
+  assert.equal(bfarBadgeStatus({ status: 'resolved', lguAction: 'warning' }), 'conclusion-pending')
+  assert.equal(bfarBadgeStatus({ status: 'resolved', lguAction: 'warning', reporterUpdate: { message: 'sent' } }), 'resolved')
+  assert.equal(bfarBadgeStatus({ status: 'resolved', bfarDecision: { outcome: 'duplicate' } }), 'resolved')
+  assert.equal(bfarBadgeStatus({ status: 'submitted', lguAction: 'warning' }), 'submitted')
+})
+
+test('history lists the newest step first and keeps ties in order', () => {
+  assert.deepEqual(newestFirst([{ id: 'sent', at: 9 }, { id: 'closed', at: 9 }, { id: 'revision', at: 3 }, { id: 'returned', at: 5 }]).map(({ id }) => id), ['sent', 'closed', 'returned', 'revision'])
 })
 
 test('reasons must be useful and within the limit', () => {

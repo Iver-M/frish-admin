@@ -98,6 +98,7 @@ export function timestampValue(value) {
 
 export function statusLabel(status) {
   return status.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+    .replace('Forwarded Lgu', 'Forwarded to LGU').replace('Lgu', 'LGU')
 }
 
 export const REPORT_EXPORT_HEADERS = ['Report code', 'Title', 'Vendor', 'Market', 'Source', 'Inspector', 'Status', 'Submitted']

@@ -47,11 +47,27 @@ export const QUEUES = Object.freeze([
   { value: 'all', label: 'All' },
 ])
 
+// The LGU has decided, but BFAR still has to send the conclusion.
+export function conclusionPending(report) {
+  return ['resolved', 'validated', 'closed'].includes(report.status)
+    && Boolean(report.lguAction) && !report.reporterUpdate
+}
+
+// Status shown to BFAR. The saved status does not change.
+export function bfarBadgeStatus(report) {
+  return conclusionPending(report) ? 'conclusion-pending' : report.status
+}
+
+// Newest first; entries with the same time keep the order they were given in.
+export function newestFirst(entries) {
+  return [...entries].sort((a, b) => b.at - a.at)
+}
+
 // Which BFAR queue a record belongs to.
 export function reportQueue(report) {
   if (['submitted', 'under-review'].includes(report.status)) return 'action'
   if (['resolved', 'validated', 'closed'].includes(report.status)) {
-    return report.lguAction && !report.reporterUpdate ? 'action' : 'done'
+    return conclusionPending(report) ? 'action' : 'done'
   }
   return 'waiting'
 }
