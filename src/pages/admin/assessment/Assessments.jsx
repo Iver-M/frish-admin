@@ -12,10 +12,10 @@ import {
   formatDetectedPartConfidence,
   normalizeDemoAssessment,
   normalizeScanRecord,
-  scanRecordCsvRows,
   scanTimestampValue,
 } from '../../../utils/scanRecord.js'
 import { scopeByMarket } from '../../../utils/scopeByMarket.js'
+import { downloadAdminTablePdf, pdfDateStamp } from '../../../services/pdfExportService.js'
 import './Assessments.css'
 
 const PAGE_SIZE = 6
@@ -38,6 +38,8 @@ export default function Assessments() {
   const [speciesFilter, setSpeciesFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
 
   useEffect(() => {
     if (!isFirebaseEnabled) {
@@ -109,9 +111,54 @@ export default function Assessments() {
     setPage(1)
   }
 
-  function handleExport() {
-    if (!filtered.length) return
-    downloadCsv(scanRecordCsvRows(filtered))
+  async function handleExport() {
+    if (!filtered.length || exporting) return
+    setExporting(true)
+    setExportError('')
+    try {
+      await downloadAdminTablePdf({
+        filename: `frish-freshness-assessments-${pdfDateStamp()}.pdf`,
+        title: 'Freshness Assessment Records',
+        subtitle: 'Inspector field scans and freshness classifications',
+        generatedBy: user?.name || user?.displayName || user?.email || 'BFAR-NCR Administrator',
+        filters: [
+          { label: 'Search', value: query || 'All records' },
+          { label: 'Freshness', value: freshnessFilter === 'all' ? 'All results' : capitalize(freshnessFilter.replace('-', ' ')) },
+          { label: 'Species', value: speciesFilter === 'all' ? 'All species' : speciesFilter },
+        ],
+        summary: [
+          { label: 'Exported records', value: String(filtered.length) },
+          { label: 'Fresh', value: String(filtered.filter((record) => record.status === 'fresh').length) },
+          { label: 'Needs attention', value: String(filtered.filter((record) => ['moderate', 'not-fresh'].includes(record.status)).length) },
+          { label: 'Data source', value: isFirebaseEnabled ? 'Firebase' : 'Demo' },
+        ],
+        columns: [
+          { key: 'code', header: 'Assessment code', width: 29 },
+          { key: 'submitted', header: 'Submitted', width: 31 },
+          { key: 'species', header: 'Fish species', width: 34 },
+          { key: 'freshness', header: 'Freshness', width: 27 },
+          { key: 'confidence', header: 'Confidence', width: 21 },
+          { key: 'detections', header: 'Detections', width: 20 },
+          { key: 'inspector', header: 'Inspector', width: 40 },
+          { key: 'market', header: 'Market' },
+        ],
+        rows: filtered.map((record) => ({
+          code: record.assessmentCode,
+          submitted: record.createdDate,
+          species: record.species,
+          freshness: record.prediction,
+          confidence: formatConfidence(record.confidence),
+          detections: `${record.detectedParts.length} recorded`,
+          inspector: record.inspector,
+          market: record.marketName || 'Pasig Public Market',
+        })),
+      })
+    } catch (pdfError) {
+      console.error(pdfError)
+      setExportError('The assessment PDF could not be prepared. Please try again.')
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -148,10 +195,12 @@ export default function Assessments() {
         </select>
         {hasFilters && <button className="btn btn-outline btn-sm" onClick={resetFilters}><FiRotateCcw size={14} /> Clear</button>}
         <div className="toolbar-spacer" />
-        <button className="btn btn-outline" onClick={handleExport} disabled={loading || filtered.length === 0}>
-          <FiDownload size={15} /> Export CSV
+        <button className="btn btn-outline" onClick={handleExport} disabled={loading || exporting || filtered.length === 0}>
+          <FiDownload size={15} /> {exporting ? 'Preparing PDF...' : 'Download PDF'}
         </button>
       </div>
+
+      {exportError && <p className="assessment-export-error" role="alert">{exportError}</p>}
 
       <section className="assessment-board">
         <div className="assessment-board__heading">
@@ -175,6 +224,7 @@ export default function Assessments() {
             icon={<FiDatabase />}
             title={hasFilters ? 'No matching scan records' : 'No scans have been submitted yet'}
             detail={hasFilters ? 'Try clearing one or more filters.' : 'New compatible mobile scans will appear here automatically.'}
+            onClear={hasFilters ? resetFilters : undefined}
           />
         )}
       </section>
@@ -296,12 +346,13 @@ function AssessmentCard({ item, onOpen }) {
   )
 }
 
-function BoardState({ icon, title, detail, loading = false, error = false }) {
+function BoardState({ icon, title, detail, onClear, loading = false, error = false }) {
   return (
     <div className={`assessment-board__state ${error ? 'assessment-board__state--error' : ''}`} role={error ? 'alert' : 'status'} aria-live="polite">
       <span className={loading ? 'assessment-board__state-icon assessment-board__state-icon--loading' : 'assessment-board__state-icon'}>{icon}</span>
       <strong>{title}</strong>
       <p>{detail}</p>
+      {onClear && <button type="button" className="btn btn-outline btn-sm" onClick={onClear}>Clear filters</button>}
     </div>
   )
 }
@@ -324,24 +375,4 @@ function scanLoadMessage(error) {
 
 function capitalize(value) {
   return String(value || 'Not recorded').replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
-function downloadCsv(rows) {
-  if (!rows.length) return
-  const headers = Object.keys(rows[0])
-  const lines = [headers, ...rows.map((row) => headers.map((header) => row[header]))]
-    .map((line) => line.map(csvCell).join(','))
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `frish-field-scans-${new Date().toISOString().slice(0, 10)}.csv`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
-}
-
-function csvCell(value) {
-  return `"${String(value ?? '').replace(/"/g, '""')}"`
 }

@@ -124,6 +124,8 @@
   max-width: 520px;
 }
 
+.assessment-board__state .btn { margin-top: 14px; }
+
 .assessment-board__state--error .assessment-board__state-icon {
   background: #fff0f0;
   color: #c44747;
@@ -512,3 +514,4 @@
     grid-column: auto;
   }
 }
+.assessment-export-error { background: #fff0ef; border: 1px solid #f0c1bd; border-radius: 8px; color: #a23832; font-size: 13px; margin: 0; padding: 10px 12px; }

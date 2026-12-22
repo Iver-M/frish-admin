@@ -106,6 +106,7 @@ VITE_FIREBASE_PROJECT_ID=your_project_id
 VITE_FIREBASE_STORAGE_BUCKET=your_storage_bucket
 VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 VITE_FIREBASE_APP_ID=your_web_app_id
+VITE_FIREBASE_APPCHECK_SITE_KEY=your_recaptcha_enterprise_site_key
 VITE_GOOGLE_MAPS_WEB_API_KEY=your_web_restricted_maps_embed_key
 ```
 
@@ -120,6 +121,13 @@ Do not commit `.env.local`, passwords, service-account files, or private keys.
 `VITE_CONSUMER_AUTHORITY_MODE=cloud_test` enables the Consumer Intake and Consumer Cases tabs inside Report Management
 against the shared team-test callable Functions and Firestore contract. Authorized BFAR users also need the Consumer cloud-test custom
 claims; a Firestore `users/{UID}` profile by itself is not sufficient for the protected callable.
+
+Authority-case assignment and status actions also require Firebase Web App Check. Register the Admin web app under
+**Firebase Console > Build > App Check**, select reCAPTCHA Enterprise, add its site key to
+`VITE_FIREBASE_APPCHECK_SITE_KEY`, and allow the deployed Admin app ID and `https://frish.web.app` origin in the
+authority Function environment. The portal keeps these actions disabled when App Check is not configured. Inspector selection uses
+active Pasig profiles for the interface, while the trusted backend performs the final check against its canonical Inspector eligibility
+record before committing an assignment.
 
 Set `VITE_CONSUMER_FEEDBACK_MODE=online_test` only when the controlled Consumer feedback Function environment is enabled
 and the BFAR account has `feedbackOnlineTest: "consumer-feedback-v1"`. The Consumer inbox is intentionally read-only and
@@ -241,6 +249,14 @@ The Inspector Management and Manage Admins pages create and update Firestore pro
 | `reporterNotifications` | Private conclusions sent to original reporters |
 
 ## Report workflow
+
+### Formatted administrative PDF exports
+
+The portal generates branded, paginated PDF records from the currently filtered view for Freshness Assessments,
+Inspector/LGU reports, accepted Consumer authority cases, and the Audit Trail. Each document includes the generating
+administrator, active filters, summary counts, wrapped table rows, page numbers, and a confidentiality footer. Pending
+Consumer Intake and account-management pages intentionally do not support bulk export because they contain protected
+reporter or account information. The PDF engine is loaded only when an administrator selects **Download PDF**.
 
 Report Management is the single visible reporting module in both administrator sidebars. Its tabs compose two separate
 and intentionally different data workflows: Inspector Reports use `/reports`, while Consumer Intake calls the trusted

@@ -54,9 +54,28 @@ export function subscribeRecord(collectionName, id, callback, onError = console.
 export async function listActiveInspectors() {
   requireFirebase()
   const snapshot = await getDocs(query(collection(db, 'users'), where('role', '==', 'inspector')))
-  return snapshot.docs
-    .map((record) => ({ id: record.id, ...record.data() }))
+  const inspectors = snapshot.docs
+    .map((record) => {
+      const profile = record.data()
+      return {
+        ...profile,
+        profileId: record.id,
+        id: String(profile.authUid || record.id),
+      }
+    })
     .filter((inspector) => inspector.accountStatus === 'active')
+
+  const uniqueByAuthUid = new Map()
+  for (const inspector of inspectors) {
+    const current = uniqueByAuthUid.get(inspector.id)
+    const isCanonicalProfile = inspector.profileId === inspector.id
+    const currentIsCanonical = current?.profileId === current?.id
+    if (!current || (isCanonicalProfile && !currentIsCanonical)) {
+      uniqueByAuthUid.set(inspector.id, inspector)
+    }
+  }
+
+  return [...uniqueByAuthUid.values()]
     .sort((a, b) => (a.name || a.email || '').localeCompare(b.name || b.email || ''))
 }
 

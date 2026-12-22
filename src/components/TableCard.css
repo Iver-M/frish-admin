@@ -36,18 +36,19 @@
 }
 
 .table-card__table thead th {
+  background: #f8fafc;
   text-align: left;
   padding: var(--space-3) var(--space-5);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   border-bottom: 1px solid var(--border-color);
   white-space: nowrap;
 }
 
 .table-card__table tbody td {
-  padding: var(--space-3) var(--space-5);
+  padding: 16px var(--space-5);
   border-bottom: 1px solid var(--border-color);
   color: var(--text-primary);
   vertical-align: middle;

@@ -146,6 +146,61 @@ After changing claims, sign out and sign back in. The portal also force-refreshe
 the ID token when it calls the protected Consumer services, but a new sign-in is
 the clearest verification step.
 
+### Provision an Inspector for Consumer case assignment
+
+An Inspector appearing in `users/{UID}` is not enough for Consumer authority
+case assignment. The assignment service also verifies current Firebase Auth
+claims and a backend-owned `authorityInspectorAccounts/{UID}` record. This keeps
+an inactive or out-of-market account from receiving new authority cases.
+
+In Google Cloud Shell, upload or copy
+`scripts/provision-authority-inspector.mjs` into the same folder where
+`firebase-admin` is installed, then run it with the exact Authentication UID or
+email address:
+
+```bash
+node provision-authority-inspector.mjs INSPECTOR_AUTH_UID "Inspector Display Name"
+node provision-authority-inspector.mjs inspector@example.com "Inspector Display Name"
+```
+
+To provision every active Firestore `users` profile whose role is `inspector`,
+run the controlled batch mode:
+
+```bash
+node provision-authority-inspector.mjs --all
+```
+
+Batch mode verifies that every target profile has a matching, enabled Firebase
+Authentication account and a readable display name before changing any account.
+For a legacy profile whose Firestore document ID is not its Authentication UID,
+the helper resolves the account by the profile's registered email and stores the
+verified UID in `authUid`. The Admin assignment selector uses this verified UID.
+
+The helper first creates a disabled eligibility record, applies and verifies the
+matching Auth claims, and only then activates assignment eligibility. It does not
+weaken Firestore rules or give browsers permission to write the backend-owned
+collection. After provisioning, the Inspector should sign out and sign back in.
+
+### Provision the authority workflow policies
+
+Upload `scripts/provision-authority-policies.mjs` to the Cloud Shell folder where
+`firebase-admin` is installed. Check the five backend-owned policy documents:
+
+```bash
+node provision-authority-policies.mjs --check
+```
+
+If any document is reported as `MISSING_OR_INVALID`, provision the exact staging
+role matrix and registered FRISH Web App ID:
+
+```bash
+node provision-authority-policies.mjs --apply
+node provision-authority-policies.mjs --check
+```
+
+The policy permits BFAR assignment/review actions, assigned-Inspector validation
+actions, and LGU resolution while keeping the documents unwritable by clients.
+
 Keep each Firestore `users/{UID}` profile consistent with the claim role and
 status. During this team-test phase, deactivating an authority account requires
 updating both the Firestore profile and its signed `accountStatus` claim.

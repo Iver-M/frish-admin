@@ -5,6 +5,7 @@ import { isFirebaseEnabled } from '../services/firebase.js'
 import { subscribeMarketRecords } from '../services/firestoreService.js'
 import { AUTHORITY_CASES_RUNTIME_ENABLED, subscribeAuthorityCases } from '../services/authorityCasesBoundary.js'
 import { getReportCode } from '../utils/reportCode.js'
+import { getAdminInitials } from '../utils/adminInitials.js'
 import { markNotificationRead, subscribeNotificationReadState } from '../utils/notificationReadState.js'
 import { normalizeFeedbackRecord } from '../utils/feedbackRecord.js'
 import { normalizeReportRecord } from '../utils/reportRecord.js'
@@ -18,9 +19,7 @@ const NOTIFICATIONS = [
   ['New Assessment', '10 Minutes Ago'],
 ]
 
-function getInitials(name = '') { return name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') }
-
-export default function Topbar({ onMenuClick, user }) {
+export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user }) {
   const [openPanel, setOpenPanel] = useState(null)
   const [reports, setReports] = useState([])
   const [scans, setScans] = useState([])
@@ -29,7 +28,7 @@ export default function Topbar({ onMenuClick, user }) {
   const [readNotificationIds, setReadNotificationIds] = useState(new Set())
   const [globalQuery, setGlobalQuery] = useState('')
   const navigate = useNavigate()
-  const initials = getInitials(user?.name) || 'AD'
+  const initials = getAdminInitials(user)
   const email = user?.email || (user?.role === 'bfar_admin' ? 'admin@frish.gov.ph' : 'market.admin@frish.gov.ph')
   const profileName = user?.name || (user?.role === 'bfar_admin' ? 'BFAR-NCR Admin' : 'Pasig Public Market Admin')
   const goTo = (path) => { setOpenPanel(null); navigate(path) }
@@ -161,7 +160,7 @@ export default function Topbar({ onMenuClick, user }) {
 
   return <header className="topbar">
     <div className="topbar__left">
-      <button className="topbar__menu-btn" onClick={onMenuClick} aria-label="Toggle menu"><FiMenu size={20} /></button>
+      <button ref={menuButtonRef} className="topbar__menu-btn" onClick={onMenuClick} aria-label="Toggle menu" aria-controls="admin-sidebar" aria-expanded={menuExpanded}><FiMenu size={20} aria-hidden="true" /></button>
       <form className="topbar__search" role="search" onSubmit={handleGlobalSearch}>
         <FiSearch size={16} aria-hidden="true" />
         <input value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder="Search reports" aria-label="Search report code, vendor, species, or inspector" />
@@ -170,9 +169,10 @@ export default function Topbar({ onMenuClick, user }) {
     </div>
     <div className="topbar__right">
       <div className="topbar__control">
-        <button className="topbar__icon-btn" onClick={() => setOpenPanel(openPanel === 'notifications' ? null : 'notifications')} aria-label="Notifications" aria-expanded={openPanel === 'notifications'}><FiBell size={21} />{notificationCount > 0 && <span className="topbar__notif-dot">{notificationCount > 9 ? '9+' : notificationCount}</span>}</button>
+        <button className="topbar__icon-btn" onClick={() => setOpenPanel(openPanel === 'notifications' ? null : 'notifications')} aria-label="Notifications" aria-expanded={openPanel === 'notifications'}><FiBell size={21} aria-hidden="true" />{notificationCount > 0 && <span className="topbar__notif-dot">{notificationCount > 9 ? '9+' : notificationCount}</span>}</button>
         {openPanel === 'notifications' && <section className="topbar-popover topbar-popover--notifications" aria-label="Notifications">{isFirebaseEnabled ? (panelNotifications.length ? panelNotifications.map((item) => { const Icon = item.icon; const unread = !readNotificationIds.has(item.id); return <button key={item.id} className={`notification-row ${unread ? 'notification-row--unread' : ''}`} onClick={() => openNotification(item)}><span className="notification-row__avatar"><Icon /></span><span><strong>{item.title}</strong><small>{item.detail}</small></span></button> }) : <p className="topbar-popover__empty">No actions waiting</p>) : NOTIFICATIONS.map(([title, time]) => <button key={title} className="notification-row" onClick={() => goTo('/reports')}><span className="notification-row__avatar"><FiUsers /></span><span><strong>{title}</strong><small>{time}</small></span></button>)}<button className="topbar-popover__footer" onClick={() => goTo('/notifications')}>View All Notifications</button></section>}
       </div>
+      <div className="topbar__identity"><strong>{profileName}</strong><span>{user?.role === 'bfar_admin' ? 'BFAR-NCR' : 'Pasig Public Market'}</span></div>
       <div className="topbar__control">
         <button className="topbar__avatar" onClick={() => setOpenPanel(openPanel === 'profile' ? null : 'profile')} aria-label="Open profile menu" aria-expanded={openPanel === 'profile'}>{initials}</button>
         {openPanel === 'profile' && <section className="topbar-popover topbar-popover--profile" aria-label="Profile menu"><button className="profile-summary" onClick={() => goTo('/profile')}><span className="profile-summary__avatar">{initials}</span><span><strong>{profileName}</strong><small>{email}</small></span></button><button className="profile-menu-item" onClick={() => goTo('/profile')}>Profile</button><button className="profile-menu-item" onClick={() => goTo('/profile')}>Account Settings</button></section>}

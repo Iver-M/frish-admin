@@ -1,4 +1,5 @@
 import { getApps, initializeApp } from 'firebase/app'
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check'
 import { connectAuthEmulator, getAuth } from 'firebase/auth'
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore'
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions'
@@ -36,6 +37,14 @@ export const authorityRuntimeMode = isAuthorityEmulatorEnabled
     : 'disabled'
 
 const app = isFirebaseEnabled ? (getApps()[0] || initializeApp(firebaseConfig)) : null
+const appCheckSiteKey = String(runtimeEnv.VITE_FIREBASE_APPCHECK_SITE_KEY || '').trim()
+export const isWebAppCheckConfigured = Boolean(app && appCheckSiteKey)
+export const appCheck = isWebAppCheckConfigured
+  ? initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    })
+  : null
 export const auth = app ? getAuth(app) : null
 export const db = app ? getFirestore(app) : null
 export const storage = app ? getStorage(app) : null

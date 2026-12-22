@@ -10,6 +10,7 @@ import { subscribeInspectorProfiles, subscribeMarketRecords } from '../../../ser
 import { getReportCode } from '../../../utils/reportCode.js'
 import { isReportAssignable, normalizeReportRecord } from '../../../utils/reportRecord.js'
 import { AUTHORITY_CASES_RUNTIME_ENABLED } from '../../../services/authorityCasesBoundary.js'
+import { downloadAdminTablePdf, pdfDateStamp } from '../../../services/pdfExportService.js'
 import ConsumerIntake from '../consumer-intake/ConsumerIntake.jsx'
 import AuthorityCases from '../authority-cases/AuthorityCases.jsx'
 import './Reports.css'
@@ -26,12 +27,15 @@ const LGU_FILTERS = [
 export default function Reports() {
   const { user, isBfarAdmin, isFirebaseEnabled } = useAuth()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [reports, setReports] = useState(() => (isFirebaseEnabled ? [] : getReports()))
   const [inspectors, setInspectors] = useState([])
   const [query, setQuery] = useState(() => searchParams.get('search') || '')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [loading, setLoading] = useState(isFirebaseEnabled)
+  const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
+  const [exporting, setExporting] = useState(false)
   const requestedView = searchParams.get('view')
   const availableViews = useMemo(() => {
     const views = [{ value: 'inspector', label: isBfarAdmin ? 'Inspector Reports' : 'Inspector Escalations', icon: FiFileText }]
@@ -47,11 +51,13 @@ export default function Reports() {
 
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined
+    setLoading(true)
+    setLoadError('')
     return subscribeMarketRecords(
       'reports',
       user,
-      setReports,
-      (firebaseError) => setError(firebaseError.message || 'Unable to load reports.'),
+      (records) => { setReports(records); setLoading(false) },
+      (firebaseError) => { setLoadError(firebaseError.message || 'Unable to load reports.'); setLoading(false) },
     )
   }, [isFirebaseEnabled, user])
 
@@ -88,26 +94,72 @@ export default function Reports() {
       && (statusFilter === 'all' || report.status === statusFilter)
   }), [displayReports, query, statusFilter])
 
-  function handleExport() {
-    const headers = ['Report code', 'Title', 'Vendor', 'Market', 'Source', 'Inspector', 'Status', 'Submitted']
-    const rows = filteredReports.map((report) => [
-      getReportCode(report),
-      report.title,
-      report.vendorName,
-      report.assignedMarket,
-      report.sourceType,
-      report.assignedInspectorName,
-      statusLabel(report.status),
-      formatTimestamp(report.createdAt),
-    ])
-    downloadCsv(`frish-reports-${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows])
+  async function handleExport() {
+    if (!filteredReports.length || exporting) return
+    setExporting(true)
+    setError('')
+    const reportType = isBfarAdmin ? 'Inspector Report Register' : 'LGU Escalated Case Register'
+    try {
+      await downloadAdminTablePdf({
+        filename: `frish-${isBfarAdmin ? 'inspector-reports' : 'lgu-escalated-cases'}-${pdfDateStamp()}.pdf`,
+        title: reportType,
+        subtitle: isBfarAdmin ? 'BFAR-NCR review and escalation records' : 'Cases forwarded to Pasig Public Market',
+        generatedBy: user?.name || user?.displayName || user?.email || (isBfarAdmin ? 'BFAR-NCR Administrator' : 'Pasig LGU Administrator'),
+        filters: [
+          { label: 'Search', value: query || 'All records' },
+          { label: 'Status', value: statusFilter === 'all' ? 'All statuses' : statusLabel(statusFilter) },
+        ],
+        summary: [
+          { label: 'Exported records', value: String(filteredReports.length) },
+          { label: 'Submitted', value: String(filteredReports.filter((report) => report.status === 'submitted').length) },
+          { label: 'Active cases', value: String(filteredReports.filter((report) => !['resolved'].includes(report.status)).length) },
+          { label: 'Resolved', value: String(filteredReports.filter((report) => report.status === 'resolved').length) },
+        ],
+        columns: [
+          { key: 'code', header: 'Report code', width: 26 },
+          { key: 'title', header: 'Report title', width: 39 },
+          { key: 'vendor', header: 'Vendor', width: 34 },
+          { key: 'market', header: 'Market', width: 36 },
+          { key: 'source', header: 'Source', width: 22 },
+          { key: 'inspector', header: 'Inspector', width: 36 },
+          { key: 'status', header: 'Status', width: 27 },
+          { key: 'submitted', header: 'Submitted' },
+        ],
+        rows: filteredReports.map((report) => ({
+          code: getReportCode(report),
+          title: report.title,
+          vendor: report.vendorName,
+          market: report.assignedMarket,
+          source: statusLabel(report.sourceType || 'inspector'),
+          inspector: report.assignedInspectorName || report.createdBy?.name || 'Not assigned',
+          status: statusLabel(report.status),
+          submitted: formatTimestamp(report.createdAt),
+        })),
+      })
+    } catch (pdfError) {
+      console.error(pdfError)
+      setError('The report PDF could not be prepared. Please try again.')
+    } finally {
+      setExporting(false)
+    }
   }
 
   function changeView(view) {
     navigate(`/reports?view=${view}`)
   }
 
+  function clearFilters() {
+    setQuery('')
+    setStatusFilter('all')
+    if (searchParams.has('search')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('search')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
   const isInspectorView = activeView === 'inspector'
+  const hasFilters = Boolean(query.trim() || statusFilter !== 'all')
   const viewCopy = activeView === 'consumer-intake'
     ? {
         kicker: 'CONSUMER INTAKE',
@@ -135,7 +187,7 @@ export default function Reports() {
       {isBfarAdmin && (
         <BfarBannerAction>
           <div className="reports-banner-actions">
-            {isInspectorView && <button className="btn btn-outline" onClick={handleExport} disabled={filteredReports.length === 0}><FiDownload size={15} /> Export records</button>}
+            {isInspectorView && <button className="btn btn-outline" onClick={handleExport} disabled={loading || Boolean(loadError) || exporting || filteredReports.length === 0}><FiDownload size={15} /> {exporting ? 'Preparing PDF...' : 'Download PDF'}</button>}
             {isInspectorView && <button className="btn btn-primary" onClick={() => setStatusFilter('submitted')}>Review submitted reports</button>}
           </div>
         </BfarBannerAction>
@@ -149,7 +201,7 @@ export default function Reports() {
         </div>
         <div className="reports-page__header-actions">
           {isFirebaseEnabled && <span className="reports-live-indicator"><i /> Live Firebase data</span>}
-          {!isBfarAdmin && isInspectorView && <button className="btn btn-outline btn-sm" onClick={handleExport} disabled={filteredReports.length === 0}><FiDownload size={14} /> Export cases</button>}
+          {!isBfarAdmin && isInspectorView && <button className="btn btn-outline btn-sm" onClick={handleExport} disabled={loading || Boolean(loadError) || exporting || filteredReports.length === 0}><FiDownload size={14} /> {exporting ? 'Preparing PDF...' : 'Download PDF'}</button>}
         </div>
       </div>
 
@@ -167,9 +219,9 @@ export default function Reports() {
           <select className="select-input" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by report status">
             {filters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
           </select>
-          {(query || statusFilter !== 'all') && (
-            <button className="btn btn-outline btn-sm" onClick={() => { setQuery(''); setStatusFilter('all') }}>
-              <FiRotateCcw size={14} /> Clear
+          {hasFilters && (
+            <button className="btn btn-outline btn-sm" onClick={clearFilters}>
+              <FiRotateCcw size={14} /> Clear filters
             </button>
           )}
         </div>
@@ -179,6 +231,9 @@ export default function Reports() {
           reports={filteredReports}
           isLive={isFirebaseEnabled}
           isBfarAdmin={isBfarAdmin}
+          loading={loading}
+          loadError={loadError}
+          onClear={hasFilters ? clearFilters : undefined}
           onOpen={(report) => navigate(`/reports/${report.id}`)}
         />
       </>}
@@ -188,7 +243,7 @@ export default function Reports() {
   )
 }
 
-function ReportBoard({ reports, isLive, isBfarAdmin, onOpen }) {
+function ReportBoard({ reports, isLive, isBfarAdmin, loading, loadError, onClear, onOpen }) {
   return (
     <section className="bfar-report-board">
       <div className="bfar-report-board__heading">
@@ -196,9 +251,11 @@ function ReportBoard({ reports, isLive, isBfarAdmin, onOpen }) {
           <h3>{isBfarAdmin ? (isLive ? 'Submitted report queue' : 'Report review queue') : 'Escalated case queue'}</h3>
           <p>{isBfarAdmin ? (isLive ? 'Inspector reports are reviewed directly. Use Consumer Intake for public concerns that require explicit BFAR acceptance.' : 'Sample records are shown until Firebase data is enabled.') : 'Awaiting-action cases require an LGU decision. Resolved cases remain available as read-only records.'}</p>
         </div>
-        <span>{reports.length} reports</span>
+        {!loading && !loadError && <span>{reports.length} {reports.length === 1 ? 'report' : 'reports'}</span>}
       </div>
-      {reports.length ? (
+      {loading ? <p className="bfar-report-board__empty" role="status">Loading reports…</p> : loadError ? (
+        <p className="bfar-report-board__empty" role="alert">{loadError}</p>
+      ) : reports.length ? (
         <div className="bfar-report-board__list">
           {reports.map((report) => {
             const assignable = isReportAssignable(report)
@@ -227,7 +284,12 @@ function ReportBoard({ reports, isLive, isBfarAdmin, onOpen }) {
             )
           })}
         </div>
-      ) : <div className="bfar-report-board__empty">{isBfarAdmin ? 'No reports match the selected filters.' : 'No escalated cases match the selected filters.'}</div>}
+      ) : (
+        <div className="bfar-report-board__empty">
+          <p role="status">{onClear ? 'No reports match these filters.' : isBfarAdmin ? 'No reports have been submitted yet.' : 'No reports have been forwarded to this market yet.'}</p>
+          {onClear && <button type="button" className="btn btn-outline btn-sm" onClick={onClear}>Clear filters</button>}
+        </div>
+      )}
     </section>
   )
 }
@@ -251,16 +313,4 @@ function formatTimestamp(value) {
 
 function statusLabel(status) {
   return status.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
-function downloadCsv(filename, rows) {
-  const contents = rows
-    .map((row) => row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(','))
-    .join('\r\n')
-  const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
 }

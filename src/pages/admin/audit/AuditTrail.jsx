@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { FiDownload } from 'react-icons/fi'
 import SearchBar from '../../../components/SearchBar.jsx'
 import TableCard from '../../../components/TableCard.jsx'
 import StatCard from '../../../components/StatCard.jsx'
@@ -10,6 +11,7 @@ import { getReportCode } from '../../../utils/reportCode.js'
 import { normalizeFeedbackRecord } from '../../../utils/feedbackRecord.js'
 import { normalizeReportRecord } from '../../../utils/reportRecord.js'
 import { formatConfidence, normalizeScanRecord } from '../../../utils/scanRecord.js'
+import { downloadAdminTablePdf, pdfDateStamp } from '../../../services/pdfExportService.js'
 import './AuditTrail.css'
 
 const CATEGORY_TONES = ['danger', 'info', 'success', 'warning', 'neutral']
@@ -26,6 +28,7 @@ export default function AuditTrail() {
   const [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [error, setError] = useState('')
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined
@@ -108,10 +111,53 @@ export default function AuditTrail() {
     { key: 'category', header: 'Categories', render: (row) => <span className={`status-badge status-badge--${categoryTone[row.category]}`}>{row.category}</span> },
   ]
 
+  async function handleExport() {
+    if (!filtered.length || exporting) return
+    setExporting(true)
+    setError('')
+    try {
+      await downloadAdminTablePdf({
+        filename: `frish-audit-trail-${pdfDateStamp()}.pdf`,
+        title: 'Administrative Audit Trail',
+        subtitle: 'System activity and accountability record',
+        generatedBy: user?.name || user?.displayName || user?.email || 'BFAR-NCR Administrator',
+        filters: [
+          { label: 'Search', value: query || 'All activities' },
+          { label: 'Category', value: categoryFilter === 'all' ? 'All categories' : categoryFilter },
+        ],
+        summary: [
+          { label: 'Exported activities', value: String(filtered.length) },
+          { label: "Today's activity", value: stats.find((stat) => stat.id === 'today')?.value || '0' },
+          { label: 'Active users', value: stats.find((stat) => stat.id === 'active-users')?.value || '0' },
+          { label: 'Categories', value: String(categories.length) },
+        ],
+        columns: [
+          { key: 'timestamp', header: 'Timestamp', width: 35 },
+          { key: 'user', header: 'User', width: 39 },
+          { key: 'action', header: 'Action', width: 43 },
+          { key: 'details', header: 'Details' },
+          { key: 'category', header: 'Category', width: 39 },
+        ],
+        rows: filtered.map((log) => ({
+          timestamp: formatTimestamp(log.timestamp),
+          user: log.admin,
+          action: log.action,
+          details: log.details,
+          category: log.category,
+        })),
+      })
+    } catch (pdfError) {
+      console.error(pdfError)
+      setError('The audit PDF could not be prepared. Please try again.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return <div className="page audit-page">
     <div className="page-header-row"><div><p className="workspace-kicker">SYSTEM ACTIVITY</p><h2>Audit Trail</h2><p className="page-header-row__subtitle">{isFirebaseEnabled ? 'Live assessments, reports, feedback, and administrator actions across FRISH.' : 'Monitor system activities and user actions.'}</p></div>{isFirebaseEnabled && <span className="audit-live-indicator"><span /> Live activity</span>}</div>
     <div className="stat-grid">{stats.map((stat) => <StatCard key={stat.id} {...stat} />)}</div>
-    <div className="toolbar"><SearchBar value={query} onChange={setQuery} placeholder="Search by user, action, or details..." /><select className="select-input" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="all">All Categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></div>
+    <div className="toolbar"><SearchBar value={query} onChange={setQuery} placeholder="Search by user, action, or details..." /><select className="select-input" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="all">All Categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select><div className="toolbar-spacer" /><button className="btn btn-outline" onClick={handleExport} disabled={exporting || filtered.length === 0}><FiDownload size={15} /> {exporting ? 'Preparing PDF...' : 'Download PDF'}</button></div>
     {error && <p className="audit-error" role="alert">{error}</p>}
     <TableCard title={`Activity Logs (${filtered.length})`} subtitle="Inspector submissions and administrator management activity" columns={columns} rows={filtered} emptyMessage="No activity matches your search." />
   </div>

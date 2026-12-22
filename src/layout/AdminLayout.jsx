@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from '../components/Sidebar.jsx'
@@ -34,7 +34,7 @@ export function BfarBannerAction({ children }) {
 }
 
 const BFAR_PAGE_HEADERS = {
-  '/dashboard': ['Dashboard', 'Welcome back to FRISH Admin Portal'],
+  '/dashboard': ['Operations dashboard', 'Review reports and monitor inspection activity.'],
   '/assessments': ['Freshness Assessments', 'Review live scan results submitted by authorized inspectors'],
   '/reports': ['Report Management', 'Review and manage consumer and inspector submitted reports'],
   '/consumer-intake': ['Report Management', 'Review Consumer concerns and explicitly accept valid submissions'],
@@ -51,10 +51,34 @@ const BFAR_PAGE_HEADERS = {
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 1024px)').matches)
   const [bannerActionTarget, setBannerActionTarget] = useState(null)
+  const menuButtonRef = useRef(null)
   const navigate = useNavigate()
   const location = useLocation()
   const { user, logout, authLoading } = useAuth()
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1024px)')
+    const updateLayout = () => {
+      setIsMobile(media.matches)
+      setMobileOpen(false)
+      if (media.matches) setCollapsed(false)
+    }
+    media.addEventListener('change', updateLayout)
+    return () => media.removeEventListener('change', updateLayout)
+  }, [])
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return
+      setMobileOpen(false)
+      menuButtonRef.current?.focus()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [mobileOpen])
 
   if (authLoading) {
     return <div className="admin-layout__loading">Checking your secure session…</div>
@@ -93,6 +117,8 @@ export default function AdminLayout() {
   }
 
   const [pageTitle, pageSubtitle] = BFAR_PAGE_HEADERS[routeRoot] || ['FRISH Admin Portal', 'Manage your FRISH administration workspace.']
+  const isDashboard = routeRoot === '/dashboard'
+  const showHeader = user.role === 'bfar_admin' || isDashboard
   return (
     <BannerActionContext.Provider value={bannerActionTarget}>
     <div className="admin-layout">
@@ -105,8 +131,8 @@ export default function AdminLayout() {
         user={user}
       />
       <div className="admin-layout__main">
-        <Topbar onMenuClick={handleMenuClick} user={user} />
-        {user.role === 'bfar_admin' && <section className="bfar-welcome-banner"><div><span>BFAR-NCR ADMIN</span><h1>{pageTitle}</h1><p>{pageSubtitle}</p></div><div ref={setBannerActionTarget} className="bfar-welcome-banner__action" /></section>}
+        <Topbar onMenuClick={handleMenuClick} menuButtonRef={menuButtonRef} menuExpanded={isMobile ? mobileOpen : !collapsed} user={user} />
+        {showHeader && <section className={`bfar-welcome-banner${isDashboard ? ' bfar-welcome-banner--dashboard' : ''}`}><div><span>{user.role === 'bfar_admin' ? 'BFAR-NCR ADMINISTRATION' : 'PASIG LGU · MARKET ADMINISTRATION'}</span><h1>{isDashboard && user.role === 'market_admin' ? 'Market dashboard' : pageTitle}</h1><p>{isDashboard && user.role === 'market_admin' ? 'Review reports BFAR sent to your market.' : pageSubtitle}</p></div><div ref={setBannerActionTarget} className="bfar-welcome-banner__action" /></section>}
         <div className={`admin-layout__content ${user.role === 'bfar_admin' ? 'admin-layout__content--bfar' : ''}`}>
           <Outlet />
         </div>
