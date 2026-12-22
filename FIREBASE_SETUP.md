@@ -181,25 +181,8 @@ matching Auth claims, and only then activates assignment eligibility. It does no
 weaken Firestore rules or give browsers permission to write the backend-owned
 collection. After provisioning, the Inspector should sign out and sign back in.
 
-### Provision the authority workflow policies
-
-Upload `scripts/provision-authority-policies.mjs` to the Cloud Shell folder where
-`firebase-admin` is installed. Check the five backend-owned policy documents:
-
-```bash
-node provision-authority-policies.mjs --check
-```
-
-If any document is reported as `MISSING_OR_INVALID`, provision the exact staging
-role matrix and registered FRISH Web App ID:
-
-```bash
-node provision-authority-policies.mjs --apply
-node provision-authority-policies.mjs --check
-```
-
-The policy permits BFAR assignment/review actions, assigned-Inspector validation
-actions, and LGU resolution while keeping the documents unwritable by clients.
+Authority operation policies belong to the Consumer backend repository. Do not
+provision them from this repository.
 
 Keep each Firestore `users/{UID}` profile consistent with the claim role and
 status. During this team-test phase, deactivating an authority account requires
