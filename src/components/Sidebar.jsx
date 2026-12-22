@@ -27,7 +27,7 @@ const NAV_ITEMS = [
   { group: 'Operations', to: '/inspectors', label: 'Inspectors', icon: FiUsers, roles: ['bfar_admin'] },
   { group: 'Operations', to: '/vendors', label: 'Vendors', icon: FiShoppingBag, roles: ['bfar_admin', 'market_admin'] },
   { group: 'Administration', to: '/audit-trail', label: 'Audit Trail', icon: FiList, roles: ['bfar_admin'] },
-  { group: 'Administration', to: '/feedback', label: 'User Feedback', icon: FiMessageSquare, roles: ['bfar_admin', 'market_admin'] },
+  { group: 'Administration', to: '/feedback', label: 'User Feedback', icon: FiMessageSquare, roles: ['bfar_admin'] },
   { group: 'Administration', to: '/admins', label: 'Manage Admins', icon: FiShield, roles: ['bfar_admin'] },
   { group: 'Account', to: '/profile', label: 'Profile', icon: FiUser, roles: ['bfar_admin', 'market_admin'] },
 ]

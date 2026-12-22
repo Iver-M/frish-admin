@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FiAlertTriangle, FiBell, FiBriefcase, FiCheckCircle, FiMenu, FiMessageSquare, FiSearch, FiUsers } from 'react-icons/fi'
 import { isFirebaseEnabled } from '../services/firebase.js'
+import { FEEDBACK_MODE, canSubscribeLegacyAdminData } from '../services/feedbackEnvironment.js'
 import { subscribeMarketRecords } from '../services/firestoreService.js'
-import { AUTHORITY_CASES_RUNTIME_ENABLED, subscribeAuthorityCases } from '../services/authorityCasesBoundary.js'
+import { AUTHORITY_CASES_RUNTIME_ENABLED, isAuthorityCaseRefForUser, subscribeAuthorityCases } from '../services/authorityCasesBoundary.js'
 import { getReportCode } from '../utils/reportCode.js'
 import { getAdminInitials } from '../utils/adminInitials.js'
 import { markNotificationRead, subscribeNotificationReadState } from '../utils/notificationReadState.js'
@@ -29,11 +30,13 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
   const [globalQuery, setGlobalQuery] = useState('')
   const navigate = useNavigate()
   const initials = getAdminInitials(user)
-  const email = user?.email || (user?.role === 'bfar_admin' ? 'admin@frish.gov.ph' : 'market.admin@frish.gov.ph')
+  const email = user?.email || (FEEDBACK_MODE === 'online_test'
+    ? 'BFAR online-test account'
+    : user?.role === 'bfar_admin' ? 'BFAR administrator' : 'Market administrator')
   const profileName = user?.name || (user?.role === 'bfar_admin' ? 'BFAR-NCR Admin' : 'Pasig Public Market Admin')
   const goTo = (path) => { setOpenPanel(null); navigate(path) }
   useEffect(() => {
-    if (!isFirebaseEnabled) return undefined
+    if (!canSubscribeLegacyAdminData(FEEDBACK_MODE, isFirebaseEnabled)) return undefined
     return subscribeMarketRecords('reports', user, setReports, () => setReports([]))
   }, [user])
 
@@ -42,7 +45,8 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
       setAuthorityCases([])
       return undefined
     }
-    return subscribeAuthorityCases(setAuthorityCases, () => setAuthorityCases([]), user)
+    const clearCases = () => setAuthorityCases([])
+    return subscribeAuthorityCases(setAuthorityCases, clearCases, user, clearCases)
   }, [user])
 
   useEffect(() => {
@@ -59,7 +63,7 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
   )
 
   useEffect(() => {
-    if (!isFirebaseEnabled || user?.role !== 'bfar_admin') {
+    if (!canSubscribeLegacyAdminData(FEEDBACK_MODE, isFirebaseEnabled) || user?.role !== 'bfar_admin') {
       setScans([])
       return undefined
     }
@@ -137,7 +141,7 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
       : []
     const consumerCaseNotifications = authorityCases.flatMap((record) => {
       if (user?.role === 'bfar_admin' && record.status === 'submitted') return [{ id: `consumer-case-${record.id}-submitted`, reportId: record.id, path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}`, title: 'Consumer authority case needs assignment', detail: `${record.title} — ${record.vendorOrStall || 'Vendor not recorded'}`, timestamp: record.updatedAt || record.createdAt, icon: FiBriefcase }]
-      if (user?.role === 'market_admin' && record.status === 'forwarded_lgu') return [{ id: `consumer-case-${record.id}-lgu`, reportId: record.id, path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}`, title: 'Consumer case forwarded by BFAR-NCR', detail: `${record.title} — review the endorsed case`, timestamp: record.updatedAt || record.createdAt, icon: FiBriefcase }]
+      if (user?.role === 'market_admin' && record.status === 'forwarded_lgu' && isAuthorityCaseRefForUser(record.id, user)) return [{ id: `consumer-case-${record.id}-lgu`, reportId: record.id, path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}`, title: 'Consumer case forwarded by BFAR-NCR', detail: `${record.title} — review the endorsed case`, timestamp: record.updatedAt || record.createdAt, icon: FiBriefcase }]
       return []
     })
     return [...reportNotifications, ...consumerCaseNotifications, ...scanNotifications, ...feedbackNotifications]
@@ -145,7 +149,9 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
   }, [authorityCases, feedback, reports, scans, user?.role])
   const unreadNotifications = liveNotifications.filter((item) => !readNotificationIds.has(item.id))
   const panelNotifications = liveNotifications.slice(0, 4)
-  const notificationCount = isFirebaseEnabled ? unreadNotifications.length : NOTIFICATIONS.length
+  const notificationCount = FEEDBACK_MODE === 'online_test'
+    ? 0
+    : isFirebaseEnabled ? unreadNotifications.length : NOTIFICATIONS.length
 
   function openNotification(item) {
     markNotificationRead(user, item.id)

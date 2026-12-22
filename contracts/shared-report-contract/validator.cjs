@@ -1,11 +1,18 @@
 'use strict'
 
-const CONTRACT_VERSION = '1.0.0'
+const CONTRACT_VERSION = '1.1.0'
 const DOCUMENT_SCHEMA_VERSION = '1.0'
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const REASONS = new Set(['spoiled_at_scan', 'spoiled_after_purchase', 'suspected_treatment', 'other'])
-const AUTHORITY_STATUSES = new Set(['submitted', 'assigned', 'in_progress', 'forwarded_lgu', 'resolved', 'closed_no_violation'])
+// Contract 1.1.0 adds the case flow v2 statuses. `resolved` stays valid for
+// earlier cases that the LGU closed before the BFAR closing step existed.
+const AUTHORITY_STATUSES = new Set([
+  'submitted', 'assigned', 'in_progress', 'investigation_submitted',
+  'forwarded_lgu', 'lgu_decided', 'closed_without_investigation',
+  'closed_no_violation', 'closed_with_warning', 'closed_lgu_action', 'resolved',
+])
+const UNASSIGNED_STATUSES = new Set(['submitted', 'closed_without_investigation'])
 const ANALYSIS_STATES = new Set(['unavailable', 'experimental_unapproved', 'approved'])
 
 const CONCERN_KEYS = [
@@ -148,7 +155,9 @@ function validateAuthorityCase(document) {
   if (!AUTHORITY_STATUSES.has(document.status)) return result(false, 'invalid_authority_status')
   if (!nullableBounded(document.assignedInspectorId, 128)
       || !nullableBounded(document.assignedInspectorName, 120)
-      || (document.assignedInspectorId === null) !== (document.assignedInspectorName === null)) return result(false, 'invalid_inspector_assignment')
+      || (document.assignedInspectorId === null) !== (document.assignedInspectorName === null)
+      || (document.status === 'closed_without_investigation' && document.assignedInspectorId !== null)
+      || (!UNASSIGNED_STATUSES.has(document.status) && document.assignedInspectorId === null)) return result(false, 'invalid_inspector_assignment')
   if (!isTimestamp(document.createdAt) || !isTimestamp(document.updatedAt) || !isTimestamp(document.promotedAt)) return result(false, 'invalid_timestamp')
   if (!exactKeys(document.promotedBy, ['uid', 'mechanism'])
       || !bounded(document.promotedBy.uid, 128)

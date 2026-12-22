@@ -1,277 +1,136 @@
-import { useEffect, useMemo, useState } from 'react'
-import { FiCheckCircle, FiPlay, FiSend, FiUserCheck, FiXCircle } from 'react-icons/fi'
-import ActionReceiptModal from '../../../components/ActionReceiptModal.jsx'
+import { useEffect, useRef, useState } from 'react'
 import ConfirmDialog from '../../../components/ConfirmDialog.jsx'
-import { subscribeInspectorProfiles } from '../../../services/firestoreService.js'
-import {
-  AUTHORITY_TRANSITIONS_READY,
-  authorityErrorMessage,
-  authorityTransitionAllowed,
-  authorityTransitionLabel,
-  authorityTransitionNextStep,
-  buildAuthorityTransitionCommand,
-  clearPendingAuthorityTransition,
-  isUncertainAuthorityTransitionError,
-  loadPendingAuthorityTransition,
-  savePendingAuthorityTransition,
-  transitionAuthorityCase,
-} from '../../../services/authorityCasesBoundary.js'
+import { useAuth } from '../../../context/AuthContext.jsx'
+import { listActiveInspectors } from '../../../services/firestoreService.js'
+import { AUTHORITY_CASES_RUNTIME_MODE, authorityErrorMessage, transitionAuthorityCase } from '../../../services/authorityCasesBoundary.js'
+import { createCaseCommand, transitionJournal } from '../../../services/authorityTransitionClient.js'
+import { CASE_ACTIONS, LGU_ACTIONS, permittedCaseActions } from '../../../services/consumerAuthorityPolicy.js'
 
-const ACTIONS = Object.freeze({
-  assign_inspector: Object.freeze({
-    title: 'Assign this Consumer case?',
-    message: 'The selected Inspector will become responsible for validating this concern.',
-    confirmLabel: 'Assign Inspector',
-    pendingLabel: 'Assigning…',
-    icon: FiUserCheck,
-  }),
-  start_investigation: Object.freeze({
-    title: 'Start investigation?',
-    message: 'This records that the assigned Consumer case is now under active validation.',
-    confirmLabel: 'Start investigation',
-    pendingLabel: 'Starting…',
-    icon: FiPlay,
-  }),
-  forward_to_lgu: Object.freeze({
-    title: 'Forward this case to the Pasig LGU?',
-    message: 'The case will enter the Pasig LGU decision queue and become visible to authorized market administrators.',
-    confirmLabel: 'Forward to LGU',
-    pendingLabel: 'Forwarding…',
-    icon: FiSend,
-  }),
-  close_no_violation: Object.freeze({
-    title: 'Close without a recorded violation?',
-    message: 'This ends the authority workflow without forwarding the case to the LGU. The Consumer will receive a privacy-safe closed status.',
-    confirmLabel: 'Close case',
-    pendingLabel: 'Closing…',
-    danger: true,
-    icon: FiXCircle,
-  }),
-  resolve: Object.freeze({
-    title: 'Resolve this Consumer case?',
-    message: 'This records the Pasig LGU decision as complete and sends a privacy-safe resolved status to the Consumer workflow.',
-    confirmLabel: 'Resolve case',
-    pendingLabel: 'Resolving…',
-    icon: FiCheckCircle,
-  }),
-})
-
-export default function AuthorityCaseActions({ record, user }) {
+export default function AuthorityCaseActions({ record, user, lguView }) {
+  const { logout } = useAuth()
   const [inspectors, setInspectors] = useState([])
-  const [selectedInspectorId, setSelectedInspectorId] = useState('')
-  const [inspectorsLoading, setInspectorsLoading] = useState(false)
+  const [inspectorId, setInspectorId] = useState('')
   const [inspectorError, setInspectorError] = useState('')
-  const [pendingTransition, setPendingTransition] = useState('')
-  const [pendingCommand, setPendingCommand] = useState(null)
-  const [actionError, setActionError] = useState('')
-  const [receipt, setReceipt] = useState(null)
+  const [lguAction, setLguAction] = useState('')
+  const [lguRemarks, setLguRemarks] = useState('')
+  const [command, setCommand] = useState(null)
+  const [confirmed, setConfirmed] = useState(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [needsSignIn, setNeedsSignIn] = useState(false)
+  const busy = useRef(false)
+  const mounted = useRef(true)
+  const attempted = useRef(false)
+  const journal = useRef(null)
+  const [journalReady, setJournalReady] = useState(false)
+  const actor = { uid: user?.uid, role: user?.consumerPermissions?.role }
+  const actions = permittedCaseActions(record, actor)
 
-  const availableTransitions = useMemo(
-    () => Object.keys(ACTIONS).filter((transition) => authorityTransitionAllowed(record, user, transition)),
-    [record, user],
-  )
-
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
-    if (user?.role !== 'bfar_admin' || record?.status !== 'submitted') {
-      setInspectors([])
-      setSelectedInspectorId('')
-      setInspectorsLoading(false)
-      setInspectorError('')
-      return undefined
-    }
-
-    setInspectorsLoading(true)
-    return subscribeInspectorProfiles(
-      (profiles) => {
-        const eligibleByAuthUid = new Map()
-        profiles
-          .filter((profile) => String(profile.accountStatus || profile.status || '').toLowerCase() === 'active')
-          .filter((profile) => !profile.marketId || profile.marketId === record.marketId)
-          .forEach((profile) => {
-            const authUid = String(profile.authUid || profile.id || '').trim()
-            if (!authUid) return
-            const candidate = {
-              id: authUid,
-              profileId: profile.id,
-            name: profile.name || profile.displayName || profile.email || 'Unnamed Inspector',
-            employeeId: profile.employeeId || profile.inspectorCode || '',
-            }
-            const current = eligibleByAuthUid.get(authUid)
-            const candidateIsCanonical = candidate.profileId === authUid
-            const currentIsCanonical = current?.profileId === authUid
-            if (!current || (candidateIsCanonical && !currentIsCanonical)) {
-              eligibleByAuthUid.set(authUid, candidate)
-            }
-          })
-        const eligible = [...eligibleByAuthUid.values()]
-          .sort((a, b) => a.name.localeCompare(b.name))
-        setInspectors(eligible)
-        setSelectedInspectorId((current) => eligible.some((item) => item.id === current) ? current : '')
-        setInspectorsLoading(false)
-        setInspectorError('')
-      },
-      () => {
-        setInspectorsLoading(false)
-        setInspectorError('Active Inspector profiles could not be loaded. Check the connection and try again.')
-      },
-    )
-  }, [record?.marketId, record?.status, user?.role])
-
-  useEffect(() => {
-    const caseId = record?.caseId || record?.id
-    const saved = loadPendingAuthorityTransition(user?.uid, caseId)
-    if (saved && Number(record?.version) > Number(saved.expectedVersion)) {
-      clearPendingAuthorityTransition(user?.uid, caseId)
-    }
-  }, [record?.caseId, record?.id, record?.version, user?.uid])
-
-  if (!availableTransitions.length) return null
-
-  const selectedInspector = inspectors.find((item) => item.id === selectedInspectorId) || null
-  const confirmation = ACTIONS[pendingTransition]
-
-  function requestTransition(transition) {
-    setActionError('')
-    if (transition === 'assign_inspector' && !selectedInspector) {
-      setInspectorError('Select an active Inspector before assigning this case.')
-      return
-    }
     try {
-      const caseId = record.caseId || record.id
-      const candidate = buildAuthorityTransitionCommand({
-        caseId,
-        expectedVersion: record.version,
-        transition,
-        inspector: selectedInspector,
-      })
-      const saved = loadPendingAuthorityTransition(user?.uid, caseId)
-      const reusable = saved
-        && saved.expectedVersion === candidate.expectedVersion
-        && saved.transition === candidate.transition
-        && JSON.stringify(saved.assignment) === JSON.stringify(candidate.assignment)
-      const command = reusable ? saved : candidate
-      savePendingAuthorityTransition(user?.uid, command)
-      setPendingCommand(command)
-      setPendingTransition(transition)
-    } catch (error) {
-      setActionError(authorityErrorMessage(error))
-    }
-  }
-
-  async function confirmTransition() {
-    try {
-      if (!pendingCommand) throw new Error('The authority action is unavailable. Review the case and try again.')
-      const result = await transitionAuthorityCase(pendingCommand)
-      clearPendingAuthorityTransition(user?.uid, pendingCommand.caseId)
-      setReceipt({
-        title: authorityTransitionLabel(pendingTransition),
-        reference: result?.caseId || record.caseId || record.id,
-        details: [
-          { label: 'New status', value: pretty(result?.status) },
-          { label: 'Case version', value: String(result?.version || record.version + 1) },
-          ...(pendingTransition === 'assign_inspector'
-            ? [{ label: 'Inspector', value: selectedInspector.name }]
-            : []),
-        ],
-        nextStep: authorityTransitionNextStep(pendingTransition),
-      })
-      setActionError('')
-      return true
-    } catch (error) {
-      if (!isUncertainAuthorityTransitionError(error)) {
-        clearPendingAuthorityTransition(user?.uid, pendingCommand?.caseId || record.caseId || record.id)
+      journal.current = transitionJournal(window.sessionStorage, `${AUTHORITY_CASES_RUNTIME_MODE}:${user.uid}:${record.caseId}`)
+      const saved = journal.current.read()
+      if (saved && (saved.caseId !== record.caseId || (lguView && saved.transition !== 'record_lgu_decision'))) {
+        throw new Error('Retained action does not match this case.')
       }
-      setActionError(authorityErrorMessage(error))
+      if (saved) { attempted.current = true; setCommand(saved) }
+      setJournalReady(true)
+      return journal.current.onConfirmed(result => {
+        setConfirmed(result); setCommand(null); setError(''); setNeedsSignIn(false)
+      })
+    } catch { setError('Unconfirmed action storage is unavailable or invalid. Preserve this tab and contact the project owner before sending another action.') }
+  }, [user.uid, record.caseId, lguView])
+  useEffect(() => {
+    if (!actions.includes('assign_inspector')) return undefined
+    let active = true
+    listActiveInspectors().then(next => { if (active) setInspectors(next) }).catch(() => {
+      if (active) setInspectorError('Active inspectors could not be loaded. Refresh the case to retry; assignment is unavailable.')
+    })
+    return () => { active = false }
+  }, [record.caseId, record.status, actor.role])
+
+  function prepare(transition) {
+    try {
+      const inspector = inspectors.find(item => item.id === inspectorId)
+      const assignment = transition === 'assign_inspector' && inspector
+        ? { inspectorId: inspector.id, inspectorName: inspector.name || inspector.displayName || 'Inspector' } : null
+      const details = CASE_ACTIONS[transition].details === 'lgu_decision'
+        ? { action: lguAction, remarks: lguRemarks.trim() } : null
+      setCommand(createCaseCommand(record, transition, assignment, undefined, details))
+      setError(''); setConfirmed(null); setNeedsSignIn(false); attempted.current = false
+    } catch (prepareError) { setError(authorityErrorMessage(prepareError)) }
+  }
+  async function submit() {
+    if (busy.current || !command || !journalReady) return
+    if (!attempted.current && (command.expectedVersion !== record.version || !actions.includes(command.transition))) {
+      setCommand(null)
+      setError('The recorded case or your permissions changed. Review the case before preparing another action.')
       return false
     }
+    busy.current = true; attempted.current = true; setPending(true); setError('')
+    const submittedJournal = journal.current
+    try {
+      // Persist before sending. No token, private Consumer facts or evidence is stored.
+      try { submittedJournal.save(command) }
+      catch { throw Object.assign(new Error(), { code: 'request-storage-unavailable' }) }
+      const result = await transitionAuthorityCase(command)
+      try { submittedJournal.confirm(command, result) }
+      catch {
+        if (mounted.current) {
+          setConfirmed(result); setCommand(null); setJournalReady(false)
+          setError('The server confirmed this action, but this tab could not clear its retained request. Restore session storage and refresh before preparing another action.')
+        }
+      }
+    } catch (actionError) {
+      if (mounted.current) {
+        setNeedsSignIn(actionError?.code === 'recent-sign-in-required')
+        setError(authorityErrorMessage(actionError))
+      }
+    } finally { busy.current = false; if (mounted.current) setPending(false) }
+    // ConfirmDialog otherwise calls onClose after our promise settles, which
+    // would discard an unconfirmed command even when its response was lost.
+    return false
   }
-
-  return <section className="authority-actions" aria-labelledby="authority-actions-title">
-    <div className="authority-actions__heading">
-      <div>
-        <p className="workspace-kicker">AUTHORIZED WORKFLOW ACTION</p>
-        <h3 id="authority-actions-title">Manage this Consumer case</h3>
-      </div>
-      <span>Version {record.version}</span>
-    </div>
-
-    {!AUTHORITY_TRANSITIONS_READY && <p className="authority-actions__notice" role="status">
-      Authority actions are safely disabled until Firebase Web App Check is configured for this portal.
-    </p>}
-
-    {availableTransitions.includes('assign_inspector') && <div className="authority-assignment">
-      <label htmlFor="authority-inspector">
-        <span>Assigned Inspector</span>
-        <select
-          id="authority-inspector"
-          className="select-input"
-          value={selectedInspectorId}
-          onChange={(event) => {
-            setSelectedInspectorId(event.target.value)
-            setInspectorError('')
-          }}
-          disabled={!AUTHORITY_TRANSITIONS_READY || inspectorsLoading}
-        >
-          <option value="">{inspectorsLoading ? 'Loading active Inspectors…' : 'Select an active Inspector'}</option>
-          {inspectors.map((inspector) => <option key={inspector.id} value={inspector.id}>
-            {inspector.name}{inspector.employeeId ? ` · ${inspector.employeeId}` : ''}
-          </option>)}
-        </select>
-      </label>
-      <button
-        type="button"
-        className="btn btn-primary"
-        onClick={() => requestTransition('assign_inspector')}
-        disabled={!AUTHORITY_TRANSITIONS_READY || inspectorsLoading || !inspectors.length}
-      >
-        <FiUserCheck /> Assign Inspector
-      </button>
+  const marketAdmin = user?.role === 'market_admin'
+  const remarksReady = lguRemarks.trim().length >= 10 && lguRemarks.trim().length <= 500
+  const decisionReady = Boolean(lguAction) && remarksReady
+  return <section className="authority-case-actions" aria-label="Consumer case actions" aria-busy={pending}>
+    <h3>Actions</h3>
+    <p>{marketAdmin ? 'You can record the LGU decision if your account has permission for this market and the case is still awaiting action. BFAR-NCR closes the case after reviewing it.' : 'Every action is checked by the Consumer backend against your signed role, current account, market, assignment and case version.'}</p>
+    {error && <p role="alert">{error}</p>}
+    {confirmed && <p role="status">{marketAdmin ? 'Action confirmed: ' : 'Server confirmed '}{CASE_ACTIONS[Object.keys(CASE_ACTIONS).find(name => CASE_ACTIONS[name].to === confirmed.status)]?.label} {!marketAdmin && `(version ${confirmed.version})`}. {record.version < confirmed.version ? 'Waiting for the recorded case to update…' : 'The recorded case is up to date.'}</p>}
+    {!command && journalReady && !(confirmed && record.version < confirmed.version) && <>
+      {actions.includes('assign_inspector') && <label>Active inspector<select className="select-input" value={inspectorId} onChange={event => setInspectorId(event.target.value)}><option value="">Select an inspector</option>{inspectors.map(item => <option key={item.id} value={item.id}>{item.name || item.displayName || 'Inspector'}</option>)}</select></label>}
+      {inspectorError && <p role="alert">{inspectorError}</p>}
+      {actions.includes('record_lgu_decision') && <div className="lgu-decision-form">
+        <label>Action taken<select className="select-input" value={lguAction} onChange={event => setLguAction(event.target.value)}><option value="">Select the action taken</option>{Object.entries(LGU_ACTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Decision remarks<textarea rows={4} maxLength={500} value={lguRemarks} onChange={event => setLguRemarks(event.target.value)} placeholder="Explain the decision for BFAR-NCR (10–500 characters)." /></label>
+        <small>{lguRemarks.trim().length}/500. Remarks go to BFAR-NCR only; the reporter never sees them.</small>
+      </div>}
+      <div className="intake-actions">{actions.map(transition => <button key={transition} className="btn btn-primary" disabled={pending || (transition === 'assign_inspector' && (!inspectorId || Boolean(inspectorError))) || (transition === 'record_lgu_decision' && !decisionReady)} onClick={() => prepare(transition)}>{CASE_ACTIONS[transition].label}</button>)}</div>
+      {!actions.length && <p>{marketAdmin ? 'No action is available for your account on this case.' : waitingMessage(record.status)}</p>}
+    </>}
+    {command && attempted.current && !pending && <div role="status">
+      {needsSignIn ? (
+        <button className="btn btn-primary" onClick={logout}>Sign in again</button>
+      ) : (
+        <>
+          <p>This request has not been confirmed. {marketAdmin ? 'Retry to check the same action.' : 'Retrying sends the same request ID, version and payload.'} Review the recorded case before abandoning a request; it may already have completed.</p>
+          <button className="btn btn-primary" onClick={submit}>Retry same action</button>
+        </>
+      )}
+      <button className="btn btn-outline" onClick={() => { try { journal.current.clear(); setCommand(null); setError(''); setNeedsSignIn(false) } catch { setError('Unable to clear the retained request. Keep this tab and retry later.') } }}>Abandon retained request</button>
     </div>}
-
-    {inspectorError && <p className="authority-actions__error" role="alert">{inspectorError}</p>}
-
-    <div className="authority-actions__buttons">
-      {availableTransitions.filter((transition) => transition !== 'assign_inspector').map((transition) => {
-        const action = ACTIONS[transition]
-        const Icon = action.icon
-        return <button
-          key={transition}
-          type="button"
-          className={`btn ${action.danger ? 'btn-danger-outline' : 'btn-primary'}`}
-          onClick={() => requestTransition(transition)}
-          disabled={!AUTHORITY_TRANSITIONS_READY}
-        >
-          <Icon /> {action.confirmLabel}
-        </button>
-      })}
-    </div>
-
-    <p className="authority-actions__hint">
-      Every action is verified by the trusted authority service, version-checked, and recorded in the append-only case audit trail.
-    </p>
-
-    <ConfirmDialog
-      open={Boolean(confirmation)}
-      onClose={() => { setPendingTransition(''); setPendingCommand(null); setActionError('') }}
-      onConfirm={confirmTransition}
-      title={confirmation?.title}
-      message={confirmation?.message}
-      confirmLabel={confirmation?.confirmLabel}
-      pendingLabel={confirmation?.pendingLabel}
-      danger={confirmation?.danger}
-      error={actionError}
-      details={confirmation ? [
-        { label: 'Case', value: record.caseId || record.id },
-        { label: 'Current status', value: pretty(record.status) },
-        ...(pendingTransition === 'assign_inspector' && selectedInspector
-          ? [{ label: 'Inspector', value: selectedInspector.name }]
-          : []),
-      ] : []}
-    />
-    <ActionReceiptModal open={Boolean(receipt)} onClose={() => setReceipt(null)} {...receipt} />
+    <ConfirmDialog open={Boolean(command) && !attempted.current} title={command ? `${CASE_ACTIONS[command.transition].label}?` : 'Confirm action'} message={marketAdmin ? 'Send this decision to BFAR-NCR? It cannot be changed afterwards.' : `Apply this action to recorded version ${command?.expectedVersion ?? ''}? Only a confirmed server response establishes completion.`} confirmLabel="Confirm action" pendingLabel="Waiting for server…" pending={pending} onConfirm={submit} onClose={() => { if (!busy.current) setCommand(null) }} />
+    {pending && <p role="status">Waiting for server confirmation…</p>}
   </section>
 }
 
-function pretty(value) {
-  return String(value || 'Not recorded').replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+// Explains whose turn it is when this account has no action on the case.
+function waitingMessage(status) {
+  return ({
+    in_progress: 'Waiting for the assigned Inspector to submit the investigation findings.',
+    forwarded_lgu: 'Waiting for the Pasig LGU to record its decision. BFAR closes the case afterwards.',
+  })[status] || 'No workflow action is available for this signed role and recorded status.'
 }

@@ -1,9 +1,11 @@
+import { FEEDBACK_MODE } from '../services/feedbackEnvironment.js'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from '../components/Sidebar.jsx'
 import Topbar from '../components/Topbar.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
+import { isLguCaseRef, usesLguCaseView } from '../services/authorityCasesBoundary.js'
 import './AdminLayout.css'
 
 // Which roles can access each route. This is the actual enforcement point
@@ -19,7 +21,7 @@ const ROUTE_ACCESS = {
   '/inspectors': ['bfar_admin'],
   '/vendors': ['market_admin'],
   '/audit-trail': ['bfar_admin'],
-  '/feedback': ['bfar_admin', 'market_admin'],
+  '/feedback': ['bfar_admin'],
   '/admins': ['bfar_admin'],
   '/profile': ['bfar_admin', 'market_admin'],
   '/notifications': ['bfar_admin', 'market_admin'],
@@ -42,7 +44,7 @@ const BFAR_PAGE_HEADERS = {
   '/inspectors': ['Inspector Management', 'Create, view, and manage inspector account assignments'],
   '/vendors': ['Vendor Management', 'Create, view, and manage vendor records'],
   '/audit-trail': ['Audit Trail', 'Monitor system activities and user actions'],
-  '/feedback': ['User Feedback', 'Review and manage user comments, suggestions, and feedback'],
+  '/feedback': ['User Feedback', FEEDBACK_MODE === 'online_test' ? 'Read controlled team test feedback' : 'Read Consumer feedback submitted to the local Firebase emulators'],
   '/admins': ['Manage Admins', 'Manage BFAR and market administrator accounts'],
   '/profile': ['Profile Management', 'View and update your profile information and account settings'],
   '/notifications': ['Notifications', 'Stay updated on reports, reviews, assessments, and vendor actions.'],
@@ -56,7 +58,7 @@ export default function AdminLayout() {
   const menuButtonRef = useRef(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout, authLoading } = useAuth()
+  const { user, logout, authLoading, switchingSession } = useAuth()
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1024px)')
@@ -80,24 +82,32 @@ export default function AdminLayout() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [mobileOpen])
 
+  const currentPath = location.pathname.replace(/\/+$/, '') || '/'
+  const pathname = currentPath.toLowerCase()
+  const routeRoot = pathname.startsWith('/reports/')
+    ? '/reports'
+    : pathname.startsWith('/consumer-intake/')
+    ? '/consumer-intake'
+    : pathname.startsWith('/authority-cases/')
+      ? '/authority-cases'
+      : pathname
+  // A pending session change must also redact the previous URL while offline.
+  if (switchingSession || usesLguCaseView(user)) {
+    if (routeRoot === '/audit-trail') return <Navigate to="/dashboard" replace />
+    const params = new URLSearchParams(location.search)
+    const rawCasePath = pathname.startsWith('/authority-cases/')
+      && !isLguCaseRef(currentPath.slice('/authority-cases/'.length))
+    const rawCaseQuery = routeRoot === '/reports'
+      && params.getAll('caseId').some(caseId => !isLguCaseRef(caseId))
+    const intakeLink = (routeRoot === '/reports' && params.get('view') === 'consumer-intake')
+      || routeRoot === '/consumer-intake'
+    if (rawCasePath || rawCaseQuery || intakeLink) return <Navigate to="/reports?view=consumer-cases" replace />
+  }
   if (authLoading) {
     return <div className="admin-layout__loading">Checking your secure session…</div>
   }
+  if (!user) return <Navigate to="/" replace />
 
-  // Not logged in — bounce back to the login screen.
-  if (!user) {
-    return <Navigate to="/" replace />
-  }
-
-  // Logged in, but this role isn't allowed on this route — send to Dashboard
-  // rather than showing a broken/empty page.
-  const routeRoot = location.pathname.startsWith('/reports/')
-    ? '/reports'
-    : location.pathname.startsWith('/consumer-intake/')
-    ? '/consumer-intake'
-    : location.pathname.startsWith('/authority-cases/')
-      ? '/authority-cases'
-      : location.pathname
   const allowedRoles = ROUTE_ACCESS[routeRoot]
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return <Navigate to="/dashboard" replace />
@@ -119,9 +129,10 @@ export default function AdminLayout() {
   const [pageTitle, pageSubtitle] = BFAR_PAGE_HEADERS[routeRoot] || ['FRISH Admin Portal', 'Manage your FRISH administration workspace.']
   const isDashboard = routeRoot === '/dashboard'
   const showHeader = user.role === 'bfar_admin' || isDashboard
+  const sessionScope = JSON.stringify([user.uid, user.role, user.marketId, user.consumerPermissions?.role, user.consumerPermissions?.cases])
   return (
     <BannerActionContext.Provider value={bannerActionTarget}>
-    <div className="admin-layout">
+    <div className="admin-layout" key={sessionScope}>
       <Sidebar
         collapsed={collapsed}
         mobileOpen={mobileOpen}

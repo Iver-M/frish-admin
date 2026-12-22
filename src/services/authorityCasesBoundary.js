@@ -1,22 +1,29 @@
-import { collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
-import { auth, authorityRuntimeMode, db, functions, isWebAppCheckConfigured } from './firebase.js'
+import { auth, authorityRuntimeMode, consumerRuntime, db, functions, getAuthorityAppCheckToken } from './authorityFirebase.js'
+import { authorityFailureMessage } from './consumerAuthorityPolicy.js'
+import { CLOUD_TRANSITION_ENDPOINT, createAuthorityTransitionClient } from './authorityTransitionClient.js'
+import { createConsumerIntakeClient } from './authorityIntakeClient.js'
 
 export const AUTHORITY_CASES_COLLECTION = 'authorityCases'
 export const AUTHORITY_CASES_RUNTIME_MODE = authorityRuntimeMode
 export const AUTHORITY_CASES_RUNTIME_ENABLED = authorityRuntimeMode !== 'disabled'
 export const AUTHORITY_CASES_IS_CLOUD = authorityRuntimeMode === 'cloud_test'
-export const AUTHORITY_TRANSITIONS_READY = AUTHORITY_CASES_RUNTIME_ENABLED
-  && (!AUTHORITY_CASES_IS_CLOUD || isWebAppCheckConfigured)
-
-const AUTHORITY_TRANSITIONS = Object.freeze({
-  assign_inspector: Object.freeze({ from: 'submitted', to: 'assigned', roles: Object.freeze(['bfar_admin']) }),
-  start_investigation: Object.freeze({ from: 'assigned', to: 'in_progress', roles: Object.freeze(['bfar_admin']) }),
-  forward_to_lgu: Object.freeze({ from: 'in_progress', to: 'forwarded_lgu', roles: Object.freeze(['bfar_admin']) }),
-  close_no_violation: Object.freeze({ from: 'in_progress', to: 'closed_no_violation', roles: Object.freeze(['bfar_admin']) }),
-  resolve: Object.freeze({ from: 'forwarded_lgu', to: 'resolved', roles: Object.freeze(['market_admin']) }),
+export const AUTHORITY_RUNTIME_MESSAGE = consumerRuntime.message
+const LGU_CASES_COLLECTION = 'authorityLguCaseViews'
+// Case flow contract 1.1.0; `resolved` is kept for cases the LGU closed under 1.0.0.
+const LGU_CASE_STATUSES = ['forwarded_lgu', 'lgu_decided', 'closed_lgu_action', 'resolved']
+const LGU_CLAIM_ROLES = ['lgu', 'lgu_admin', 'market_admin']
+export const isLguCaseRef = value => typeof value === 'string'
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+const runtimeEnv = import.meta.env || {}
+export const transitionAuthorityCase = createAuthorityTransitionClient({
+  endpoint: runtimeEnv.VITE_AUTHORITY_TRANSITION_ENDPOINT || (AUTHORITY_CASES_IS_CLOUD ? CLOUD_TRANSITION_ENDPOINT : 'http://127.0.0.1:5001/frish-app2026/asia-southeast1/transitionAuthorityCase'),
+  mode: authorityRuntimeMode,
+  getAuthSession: () => auth?.currentUser,
+  getAuthToken: user => user.getIdToken(true),
+  getAppCheckToken: getAuthorityAppCheckToken,
 })
-const PENDING_TRANSITION_PREFIX = 'frish:authority-transition:1.0'
 
 const AUTHORITY_CASE_VIEW_FIELDS = Object.freeze([
   'id', 'schemaVersion', 'caseId', 'sourceConcernReportId', 'sourceScanId',
@@ -47,209 +54,167 @@ async function call(name, data = {}) {
   requireAuthorityCasesRuntime()
   // Refresh the token so newly issued BFAR cloud-test claims are used by the
   // callable immediately instead of waiting for Firebase Auth's token cache.
-  await auth?.currentUser?.getIdToken(true)
+  if (!auth?.currentUser) throw Object.assign(new Error('Sign in again.'), { code: 'unauthenticated' })
+  await auth.currentUser.getIdToken(true)
   return (await httpsCallable(functions, name)(data)).data
 }
 
-export function listPendingConsumerConcerns(options = {}) {
-  return call('listPendingConsumerConcerns', options)
+const intakeClient = createConsumerIntakeClient(call)
+export const listPendingConsumerConcerns = intakeClient.list
+export const getPendingConsumerConcern = intakeClient.detail
+export const promoteConsumerConcern = intakeClient.accept
+export const rejectConsumerConcern = intakeClient.reject
+
+export function usesLguCaseView(user) {
+  return AUTHORITY_CASES_IS_CLOUD
+    && (user?.role === 'market_admin' || LGU_CLAIM_ROLES.includes(user?.consumerPermissions?.role))
 }
 
-export function getPendingConsumerConcern(reportId) {
-  return call('getPendingConsumerConcern', { reportId })
+function cloudReadDenied(user) {
+  if (!AUTHORITY_CASES_IS_CLOUD) return null
+  const { role, marketId, consumerPermissions } = user || {}
+  if (consumerPermissions?.cases && (
+    (role === 'bfar_admin' && consumerPermissions.role === 'bfar_admin')
+    || (role === 'market_admin' && marketId === 'pasig' && LGU_CLAIM_ROLES.includes(consumerPermissions.role))
+  )) return null
+  return Object.assign(new Error('Signed case permissions do not match this session.'), { code: 'permission-denied' })
 }
 
-export function promoteConsumerConcern(reportId, intake = {}) {
-  return call('promoteConsumerConcern', { reportId, ...intake })
+export function isAuthorityCaseRefForUser(caseId, user) {
+  return !usesLguCaseView(user) || isLguCaseRef(caseId)
 }
 
-export function rejectConsumerConcern(reportId, internalReason) {
-  return call('rejectConsumerConcern', { reportId, internalReason })
-}
-
-export function createAuthorityRequestId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
-  if (!globalThis.crypto?.getRandomValues) throw new Error('Secure request IDs are unavailable in this browser.')
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const value = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
-}
-
-export function buildAuthorityTransitionCommand({ caseId, expectedVersion, transition, inspector = null, requestId = createAuthorityRequestId() }) {
-  const specification = AUTHORITY_TRANSITIONS[transition]
-  const normalizedCaseId = String(caseId || '').trim()
-  if (!specification || !/^[A-Za-z0-9_-]{1,128}$/.test(normalizedCaseId)
-      || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-    throw new Error('The authority case is not ready for this action. Refresh the case and try again.')
-  }
-
-  let assignment = null
-  if (transition === 'assign_inspector') {
-    const inspectorId = String(inspector?.id || inspector?.uid || '').trim()
-    const inspectorName = String(inspector?.name || inspector?.displayName || '').trim()
-    if (!inspectorId || inspectorId.length > 128 || !inspectorName || inspectorName.length > 120) {
-      throw new Error('Select an active Inspector before assigning this case.')
-    }
-    assignment = { inspectorId, inspectorName }
-  }
-
-  return {
-    schemaVersion: '1.0',
-    requestId,
-    caseId: normalizedCaseId,
-    expectedVersion,
-    transition,
-    assignment,
-    reasonCode: 'workflow',
-  }
-}
-
-export function authorityTransitionAllowed(record, user, transition) {
-  const specification = AUTHORITY_TRANSITIONS[transition]
-  return Boolean(specification && record?.status === specification.from && specification.roles.includes(user?.role))
-}
-
-function pendingTransitionKey(actorId, caseId) {
-  return `${PENDING_TRANSITION_PREFIX}:${encodeURIComponent(String(actorId || ''))}:${encodeURIComponent(String(caseId || ''))}`
-}
-
-export function savePendingAuthorityTransition(actorId, command) {
-  if (typeof sessionStorage === 'undefined' || !actorId || !command?.caseId) return
-  try {
-    sessionStorage.setItem(pendingTransitionKey(actorId, command.caseId), JSON.stringify({
-      actorId,
-      runtimeMode: AUTHORITY_CASES_RUNTIME_MODE,
-      command,
-    }))
-  } catch { /* In-memory retry still uses the same command while this dialog remains open. */ }
-}
-
-export function loadPendingAuthorityTransition(actorId, caseId) {
-  if (typeof sessionStorage === 'undefined' || !actorId || !caseId) return null
-  const key = pendingTransitionKey(actorId, caseId)
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
-    if (saved?.actorId !== actorId || saved?.runtimeMode !== AUTHORITY_CASES_RUNTIME_MODE
-        || saved?.command?.caseId !== caseId) {
-      sessionStorage.removeItem(key)
-      return null
-    }
-    return saved.command
-  } catch {
-    sessionStorage.removeItem(key)
-    return null
-  }
-}
-
-export function clearPendingAuthorityTransition(actorId, caseId) {
-  if (typeof sessionStorage !== 'undefined' && actorId && caseId) {
-    try { sessionStorage.removeItem(pendingTransitionKey(actorId, caseId)) } catch { /* no-op */ }
-  }
-}
-
-export function isUncertainAuthorityTransitionError(error) {
-  const code = String(error?.code || '').toLowerCase()
-  return ['unavailable', 'deadline-exceeded', 'internal', 'network-request-failed', 'unauthenticated']
-    .some((value) => code.includes(value))
-}
-
-export async function transitionAuthorityCase(command) {
-  requireAuthorityCasesRuntime()
-  if (!AUTHORITY_TRANSITIONS_READY) {
-    const error = new Error('Web App Check is not configured for authority-case actions.')
-    error.code = 'authority-app-check-required'
-    throw error
-  }
-  await auth?.currentUser?.getIdToken(true)
-  return (await httpsCallable(functions, 'transitionAuthorityCase')(command)).data
-}
-
-export async function listAuthorityCases() {
-  requireAuthorityCasesRuntime()
-  const snapshot = await getDocs(query(collection(db, AUTHORITY_CASES_COLLECTION), orderBy('createdAt', 'desc')))
-  return snapshot.docs.map((record) => sanitizeAuthorityCase({ id: record.id, ...record.data() }))
-}
-
-export async function getAuthorityCase(caseId) {
-  requireAuthorityCasesRuntime()
-  const snapshot = await getDoc(doc(db, AUTHORITY_CASES_COLLECTION, caseId))
-  return snapshot.exists() ? sanitizeAuthorityCase({ id: snapshot.id, ...snapshot.data() }) : null
-}
-
-export function subscribeAuthorityCases(onData, onError = () => {}, user = null) {
-  requireAuthorityCasesRuntime()
+function caseListQuery(user, lguView) {
   const constraints = user?.role === 'market_admin'
-    ? [where('marketId', '==', user.marketId || 'pasig'), where('status', 'in', ['forwarded_lgu', 'resolved'])]
+    ? [where('marketId', '==', lguView ? 'pasig' : user.marketId || 'pasig'), where('status', 'in', LGU_CASE_STATUSES)]
     : [orderBy('createdAt', 'desc')]
+  return query(collection(db, lguView ? LGU_CASES_COLLECTION : AUTHORITY_CASES_COLLECTION), ...constraints)
+}
+
+function readCaseSnapshot(snapshot, lguView) {
+  const data = snapshot.data()
+  if (!lguView) return sanitizeAuthorityCase({ id: snapshot.id, ...data })
+  const { id } = snapshot
+  if (!isLguCaseRef(id) || data?.caseId !== id || data.schemaVersion !== '1.0' || data.marketId !== 'pasig'
+    || !LGU_CASE_STATUSES.includes(data.status) || !Number.isSafeInteger(data.version) || data.version < 1) return null
+  const { schemaVersion, caseId, marketId, assignedMarket, title, vendorOrStall, reason, status, version, createdAt, updatedAt, promotedAt } = data
+  if (![assignedMarket, title, vendorOrStall, reason].every(value => typeof value === 'string')
+    || ![createdAt, updatedAt, promotedAt].every(value => value === null || typeof value?.toMillis === 'function'
+      || (typeof value === 'string' && Number.isFinite(Date.parse(value))))) return null
+  return { id, schemaVersion, caseId, marketId, assignedMarket, title, vendorOrStall, reason, status, version, createdAt, updatedAt, promotedAt }
+}
+
+function recordedCases(snapshot, lguView) {
+  return snapshot.docs.map(record => readCaseSnapshot(record, lguView)).filter(Boolean)
+    .sort((a, b) => timestampValue(b.createdAt) - timestampValue(a.createdAt))
+}
+
+function isConfirmed(snapshot) {
+  return !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites
+}
+
+function requireConfirmed(snapshot) {
+  if (!isConfirmed(snapshot)) throw Object.assign(new Error('Waiting for a server snapshot.'), { code: 'unavailable' })
+}
+
+export async function listAuthorityCases(user = null) {
+  requireAuthorityCasesRuntime()
+  const denied = cloudReadDenied(user)
+  if (denied) throw denied
+  const lguView = usesLguCaseView(user)
+  const ref = caseListQuery(lguView ? user : null, lguView)
+  if (!lguView) {
+    const snapshot = await getDocs(ref)
+    return snapshot.docs.map(record => readCaseSnapshot(record, false))
+  }
+  const snapshot = await getDocsFromServer(ref)
+  requireConfirmed(snapshot)
+  return recordedCases(snapshot, lguView)
+}
+
+export async function getAuthorityCase(caseId, user = null) {
+  requireAuthorityCasesRuntime()
+  if (!isAuthorityCaseRefForUser(caseId, user)) return null
+  const denied = cloudReadDenied(user)
+  if (denied) throw denied
+  const lguView = usesLguCaseView(user)
+  const ref = doc(db, lguView ? LGU_CASES_COLLECTION : AUTHORITY_CASES_COLLECTION, caseId)
+  const snapshot = lguView ? await getDocFromServer(ref) : await getDoc(ref)
+  if (lguView) requireConfirmed(snapshot)
+  return snapshot.exists() ? readCaseSnapshot(snapshot, lguView) : null
+}
+
+export function subscribeAuthorityCases(onData, onError = () => {}, user = null, onWaiting = () => {}) {
+  requireAuthorityCasesRuntime()
+  const denied = cloudReadDenied(user)
+  if (denied) {
+    onError(denied)
+    return () => {}
+  }
+  const lguView = usesLguCaseView(user)
   return onSnapshot(
-    query(collection(db, AUTHORITY_CASES_COLLECTION), ...constraints),
-    (snapshot) => onData(snapshot.docs
-      .map((record) => sanitizeAuthorityCase({ id: record.id, ...record.data() }))
-      .sort((a, b) => timestampValue(b?.createdAt) - timestampValue(a?.createdAt))),
+    caseListQuery(user, lguView),
+    { includeMetadataChanges: lguView },
+    (snapshot) => {
+      if (lguView && !isConfirmed(snapshot)) {
+        onWaiting()
+        return
+      }
+      onData(recordedCases(snapshot, lguView))
+    },
     onError,
   )
 }
 
-export function subscribeAuthorityCase(caseId, onData, onError = () => {}) {
+export function subscribeAuthorityCase(caseId, onData, onError = () => {}, onWaiting = () => {}, user = null) {
   requireAuthorityCasesRuntime()
+  if (!isAuthorityCaseRefForUser(caseId, user)) {
+    onData(null)
+    return () => {}
+  }
+  const denied = cloudReadDenied(user)
+  if (denied) {
+    onError(denied)
+    return () => {}
+  }
+  const lguView = usesLguCaseView(user)
   return onSnapshot(
-    doc(db, AUTHORITY_CASES_COLLECTION, caseId),
-    (snapshot) => onData(snapshot.exists() ? sanitizeAuthorityCase({ id: snapshot.id, ...snapshot.data() }) : null),
+    doc(db, lguView ? LGU_CASES_COLLECTION : AUTHORITY_CASES_COLLECTION, caseId),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!isConfirmed(snapshot)) {
+        onWaiting()
+        return
+      }
+      onData(snapshot.exists() ? readCaseSnapshot(snapshot, lguView) : null)
+    },
     onError,
   )
+}
+
+const FINDINGS_FIELDS = ['caseVersion', 'inspectedAt', 'violationObserved', 'violationCategories', 'recommendedAction', 'notes', 'createdAt']
+const DECISION_FIELDS = ['caseVersion', 'action', 'remarks', 'createdAt']
+
+function latestRecord(snapshot, caseId, fields) {
+  return snapshot.docs.map(item => item.data())
+    .filter(data => data?.schemaVersion === '1.0' && data.caseId === caseId && Number.isSafeInteger(data.caseVersion))
+    .sort((a, b) => b.caseVersion - a.caseVersion)
+    .map(data => Object.fromEntries(fields.map(field => [field, data[field]])))[0] || null
+}
+
+// BFAR-only review of Inspector findings and the LGU decision. Subject hashes stay server-side.
+export async function getCaseReviewRecords(caseId, user = null) {
+  requireAuthorityCasesRuntime()
+  if (user?.role !== 'bfar_admin' || user.consumerPermissions?.role !== 'bfar_admin' || !/^[A-Za-z0-9_-]{1,128}$/.test(caseId || '')) {
+    throw Object.assign(new Error('Only BFAR can review case records.'), { code: 'permission-denied' })
+  }
+  const read = name => getDocs(query(collection(db, name), where('caseId', '==', caseId)))
+  const [findings, decisions] = await Promise.all([read('authorityInvestigationReports'), read('authorityLguDecisions')])
+  return { findings: latestRecord(findings, caseId, FINDINGS_FIELDS), decision: latestRecord(decisions, caseId, DECISION_FIELDS) }
 }
 
 export function authorityErrorMessage(error) {
-  const code = String(error?.code || '')
-  const category = String(
-    error?.details?.category
-    || error?.customData?.category
-    || error?.customData?.details?.category
-    || '',
-  )
-  if (code.includes('authority-app-check-required')) return 'Authority actions need Firebase App Check. Add the approved web App Check site key and redeploy the portal.'
-  if (category === 'auth_too_old') return 'For security, this authority action requires a recent sign-in. Sign out, sign back in, and confirm the action again.'
-  if (category === 'claims_stale' || category === 'account_unavailable' || category === 'account_inactive' || category === 'token_revoked') return 'Your current BFAR authorization is no longer current. Sign out and sign back in, then ask the project owner to verify your active BFAR claims if the issue continues.'
-  if (category === 'policy_unavailable' || category === 'operation_not_allowed') return 'The authority operation policy is missing or invalid. Ask the Firebase project owner to provision the authority workflow policies.'
-  if (category === 'app_not_allowed') return 'This Admin web application is not included in the authority operation policy. Verify the policy’s allowed Firebase Web App ID.'
-  if (category === 'app_check_too_old' || category === 'app_check_verification_failed') return 'The Admin App Check session could not be verified. Refresh the page and try again.'
-  if (category === 'inspector_not_eligible') return 'The selected Inspector’s Authentication claims and authority eligibility record do not match. Reprovision the Inspector and verify their Pasig market scope.'
-  if (category === 'market_not_allowed') return 'This account is not authorized for the case market.'
-  if (category === 'role_not_allowed' || category === 'principal_not_allowed') return 'Your current role is not authorized to perform this authority action.'
-  if (category === 'resource_unavailable') return 'The authority case routing record is missing or invalid. Reopen the case from Consumer Intake and try again.'
-  if (category === 'stale_version') return 'This case changed before the action completed. The latest case has been loaded; review it and confirm again.'
-  if (category === 'conflict') return 'This action conflicts with an earlier request. Refresh the case before trying another action.'
-  if (code.includes('permission-denied') || code.includes('unauthenticated')) return AUTHORITY_CASES_IS_CLOUD
-    ? 'This authority action was not permitted. Verify the current staff claims, App Check registration, case policy, and Inspector eligibility, then sign in again.'
-    : 'Your account is not authorized for BFAR Consumer Intake.'
-  if (code.includes('not-found')) return 'This Consumer concern no longer exists.'
-  if (code.includes('invalid-argument') || code.includes('failed-precondition')) return error?.message || 'This concern is not eligible for promotion.'
-  if (code.includes('deadline-exceeded') || code.includes('unavailable') || code.includes('internal')) return AUTHORITY_CASES_IS_CLOUD
-    ? 'The Consumer authority service is temporarily unavailable. Check the connection and retry.'
-    : 'The Firebase emulators are unavailable. Check the local emulator suite and retry.'
-  return error?.message || 'The Consumer authority request failed. Please retry.'
-}
-
-export function authorityTransitionLabel(transition) {
-  return ({
-    assign_inspector: 'Inspector assigned',
-    start_investigation: 'Investigation started',
-    forward_to_lgu: 'Case forwarded to LGU',
-    close_no_violation: 'Case closed — no violation',
-    resolve: 'Case resolved',
-  })[transition] || 'Authority case updated'
-}
-
-export function authorityTransitionNextStep(transition) {
-  return ({
-    assign_inspector: 'The assigned Inspector can now begin validating the Consumer concern.',
-    start_investigation: 'The case is under validation. BFAR can forward it to the Pasig LGU or close it without a recorded violation.',
-    forward_to_lgu: 'The Pasig LGU can now review the case and record its resolution.',
-    close_no_violation: 'The Consumer receives a privacy-safe closed status automatically.',
-    resolve: 'The Consumer receives the resolved status automatically.',
-  })[transition] || 'The latest case status is available to authorized users.'
+  return authorityFailureMessage(error)
 }
 
 function timestampValue(value) {
