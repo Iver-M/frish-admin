@@ -13,11 +13,13 @@ import { downloadAdminTablePdf, pdfDateStamp } from '../../../services/pdfExport
 import ConsumerIntake from '../consumer-intake/ConsumerIntake.jsx'
 import AuthorityCases from '../authority-cases/AuthorityCases.jsx'
 import EscalatedReports from './EscalatedReports.jsx'
+import QueueTabs from '../../../components/QueueTabs.jsx'
+import { QUEUES, queueCounts, reportQueue, sortQueue, waitingLabel } from '../../../utils/reportWorkflow.js'
 import { statusLabel, timestampValue } from './lguReports.js'
 import './Reports.css'
 
 const LIVE_STATUSES = ['submitted', 'under-review', 'needs-revision', 'assigned', 'in progress', 'forwarded-lgu', 'under-lgu-action', 'resolved']
-const BFAR_FILTERS = [{ value: 'all', label: 'All reports' }, ...LIVE_STATUSES.map((value) => ({ value, label: statusLabel(value) }))]
+const BFAR_FILTERS = [{ value: 'all', label: 'All reports' }, ...LIVE_STATUSES.map((value) => ({ value, label: statusLabel(value).replace('Lgu', 'LGU') }))]
 const BFAR_VIEWS = [
   { value: 'inspector', label: 'Inspector Reports', icon: FiFileText },
   { value: 'consumer-intake', label: 'Consumer Intake', icon: FiInbox },
@@ -37,6 +39,8 @@ function BfarReports() {
   const [inspectors, setInspectors] = useState([])
   const [query, setQuery] = useState(() => searchParams.get('search') || '')
   const [statusFilter, setStatusFilter] = useState('all')
+  // A search from the top bar must look through every report.
+  const [queue, setQueue] = useState(() => (searchParams.get('search') ? 'all' : 'action'))
   const [loading, setLoading] = useState(isFirebaseEnabled)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
@@ -45,7 +49,9 @@ function BfarReports() {
   const activeView = BFAR_VIEWS.some(({ value }) => value === requestedView) ? requestedView : 'inspector'
 
   useEffect(() => {
-    setQuery(searchParams.get('search') || '')
+    const search = searchParams.get('search') || ''
+    setQuery(search)
+    if (search) setQueue('all')
   }, [searchParams])
 
   useEffect(() => {
@@ -72,11 +78,12 @@ function BfarReports() {
     inspector.id,
     inspector.name || inspector.displayName || inspector.email || 'Inspector',
   ])), [inspectors])
-  const displayReports = useMemo(() => reports
-    .map((record) => withInspectorIdentity(normalizeReportRecord(record), inspectorNames))
-    .sort((a, b) => timestampValue(b.updatedAt || b.createdAt) - timestampValue(a.updatedAt || a.createdAt)),
+  const displayReports = useMemo(() => sortQueue(
+    reports.map((record) => withInspectorIdentity(normalizeReportRecord(record), inspectorNames)),
+    reportQueue,
+  ),
   [inspectorNames, reports])
-  const filteredReports = useMemo(() => displayReports.filter((report) => {
+  const matchingReports = useMemo(() => displayReports.filter((report) => {
     const searchValue = [
       report.id,
       getReportCode(report),
@@ -90,6 +97,8 @@ function BfarReports() {
     return searchValue.includes(query.trim().toLowerCase())
       && (statusFilter === 'all' || report.status === statusFilter)
   }), [displayReports, query, statusFilter])
+  const counts = useMemo(() => queueCounts(matchingReports, reportQueue), [matchingReports])
+  const filteredReports = useMemo(() => matchingReports.filter((report) => queue === 'all' || reportQueue(report) === queue), [matchingReports, queue])
 
   async function handleExport() {
     if (!filteredReports.length || exporting) return
@@ -103,6 +112,7 @@ function BfarReports() {
         generatedBy: user?.name || user?.displayName || user?.email || 'BFAR-NCR Administrator',
         filters: [
           { label: 'Search', value: query || 'All records' },
+          { label: 'Queue', value: QUEUES.find(({ value }) => value === queue).label },
           { label: 'Status', value: statusFilter === 'all' ? 'All statuses' : statusLabel(statusFilter) },
         ],
         summary: [
@@ -179,7 +189,7 @@ function BfarReports() {
       <BfarBannerAction>
         <div className="reports-banner-actions">
           {isInspectorView && <button className="btn btn-outline" onClick={handleExport} disabled={loading || Boolean(loadError) || exporting || filteredReports.length === 0}><FiDownload size={15} /> {exporting ? 'Preparing PDF...' : 'Download PDF'}</button>}
-          {isInspectorView && <button className="btn btn-primary" onClick={() => setStatusFilter('submitted')}>Review submitted reports</button>}
+          {isInspectorView && <button className="btn btn-primary" onClick={() => { setStatusFilter('submitted'); setQueue('action') }}>Review submitted reports</button>}
         </div>
       </BfarBannerAction>
 
@@ -216,11 +226,13 @@ function BfarReports() {
         </div>
 
         {error && <p className="reports-error" role="alert">{error}</p>}
+        <QueueTabs value={queue} counts={counts} onChange={setQueue} label="Inspector report queues" />
         <ReportBoard
           reports={filteredReports}
           isLive={isFirebaseEnabled}
           loading={loading}
           loadError={loadError}
+          queue={queue}
           onClear={hasFilters ? clearFilters : undefined}
           onOpen={(report) => navigate(`/reports/${report.id}`)}
         />
@@ -231,7 +243,7 @@ function BfarReports() {
   )
 }
 
-function ReportBoard({ reports, isLive, loading, loadError, onClear, onOpen }) {
+function ReportBoard({ reports, isLive, loading, loadError, queue, onClear, onOpen }) {
   return (
     <section className="bfar-report-board">
       <div className="bfar-report-board__heading">
@@ -261,6 +273,7 @@ function ReportBoard({ reports, isLive, loading, loadError, onClear, onOpen }) {
                     {assignable ? report.assignedInspectorName || 'Awaiting BFAR review' : report.createdBy?.name || report.createdBy?.email || 'Inspector'}
                   </span>
                   <span><b>Submitted</b>{formatTimestamp(report.createdAt)}</span>
+                  {reportQueue(report) !== 'done' && waitingLabel(report) && <span><b>Last step</b><em className="queue-waiting">{waitingLabel(report)}</em></span>}
                 </div>
                 <footer>
                   <span>{report.description}</span>
@@ -274,7 +287,7 @@ function ReportBoard({ reports, isLive, loading, loadError, onClear, onOpen }) {
         </div>
       ) : (
         <div className="bfar-report-board__empty">
-          <p role="status">{onClear ? 'No reports match these filters.' : 'No reports have been submitted yet.'}</p>
+          <p role="status">{onClear ? 'No reports match these filters.' : queue === 'action' ? 'Nothing needs your action right now.' : 'No reports in this list.'}</p>
           {onClear && <button type="button" className="btn btn-outline btn-sm" onClick={onClear}>Clear filters</button>}
         </div>
       )}

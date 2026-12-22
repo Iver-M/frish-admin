@@ -10,6 +10,7 @@ import { getAdminInitials } from '../utils/adminInitials.js'
 import { markNotificationRead, subscribeNotificationReadState } from '../utils/notificationReadState.js'
 import { normalizeFeedbackRecord } from '../utils/feedbackRecord.js'
 import { normalizeReportRecord } from '../utils/reportRecord.js'
+import { bfarReturnedWork } from '../utils/reportWorkflow.js'
 import { normalizeScanRecord } from '../utils/scanRecord.js'
 import './Topbar.css'
 
@@ -144,7 +145,10 @@ export default function Topbar({ onMenuClick, menuButtonRef, menuExpanded, user 
       if (user?.role === 'market_admin' && record.status === 'forwarded_lgu' && isAuthorityCaseRefForUser(record.id, user)) return [{ id: `consumer-case-${record.id}-lgu`, reportId: record.id, path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}`, title: 'Consumer case forwarded by BFAR-NCR', detail: `${record.title} — review the endorsed case`, timestamp: record.updatedAt || record.createdAt, icon: FiBriefcase }]
       return []
     })
-    return [...reportNotifications, ...consumerCaseNotifications, ...scanNotifications, ...feedbackNotifications]
+    const returnedWork = user?.role === 'bfar_admin'
+      ? bfarReturnedWork(reports.map(normalizeReportRecord), authorityCases).map(({ createdAt, ...item }) => ({ ...item, timestamp: createdAt, icon: FiCheckCircle }))
+      : []
+    return [...returnedWork, ...reportNotifications, ...consumerCaseNotifications, ...scanNotifications, ...feedbackNotifications]
       .sort((a, b) => timestampValue(b.timestamp) - timestampValue(a.timestamp))
   }, [authorityCases, feedback, reports, scans, user?.role])
   const unreadNotifications = liveNotifications.filter((item) => !readNotificationIds.has(item.id))

@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db, isFirebaseEnabled } from './firebase.js'
+import { permittedReportActions, REPORT_ACTIONS } from '../utils/reportWorkflow.js'
 
 function requireFirebase() { if (!isFirebaseEnabled) throw new Error('Firebase is not configured.') }
 
@@ -207,6 +208,39 @@ export async function updateReportWithAudit(reportId, data, auditLog) {
   batch.update(doc(db, 'reports', reportId), workflowData)
   batch.set(doc(collection(db, 'auditLogs')), auditLogPayload(auditLog))
   return batch.commit()
+}
+
+// Moves an Inspector report one official step. The status is re-read inside the
+// transaction, so a step that is no longer allowed is refused, not overwritten.
+export async function transitionReport(reportId, actionName, role, data, auditLog, notification = null) {
+  requireFirebase()
+  const reportRef = doc(db, 'reports', reportId)
+  const auditRef = doc(collection(db, 'auditLogs'))
+  const notificationRef = notification ? doc(collection(db, 'reporterNotifications')) : null
+
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(reportRef)
+    const current = snapshot.exists() ? snapshot.data() : null
+    if (!current || !permittedReportActions(current, role).includes(actionName)) {
+      const error = new Error('This report changed before your step was saved. Close this window and check its current status.')
+      error.code = 'stale-report'
+      throw error
+    }
+    const status = REPORT_ACTIONS[actionName].to
+    const update = { ...data, status, updatedAt: serverTimestamp() }
+    if (status === 'under-review' && !current.bfarAcknowledgedAt) update.bfarAcknowledgedAt = serverTimestamp()
+    if (status === 'assigned') update.assignedAt = serverTimestamp()
+    if (status === 'in progress') update.inProgressAt = serverTimestamp()
+    if (status === 'forwarded-lgu') update.forwardedAt = serverTimestamp()
+    if (status === 'under-lgu-action') update.lguAcknowledgedAt = serverTimestamp()
+    if (status === 'resolved') update.resolvedAt = serverTimestamp()
+    for (const [field, stamp] of [['revisionRequest', 'requestedAt'], ['lguReturn', 'returnedAt'], ['bfarDecision', 'decidedAt'], ['reporterUpdate', 'sentAt']]) {
+      if (update[field]) update[field] = { ...update[field], [stamp]: serverTimestamp() }
+    }
+    transaction.update(reportRef, update)
+    transaction.set(auditRef, auditLogPayload(auditLog))
+    if (notificationRef) transaction.set(notificationRef, { ...notification, sentAt: serverTimestamp(), readAt: null })
+  })
 }
 
 export async function replyToFeedback(feedbackId, reply, auditLog) {

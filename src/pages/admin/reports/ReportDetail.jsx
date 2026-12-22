@@ -13,7 +13,6 @@ import {
   FiSend,
   FiShield,
   FiUser,
-  FiUserPlus,
 } from 'react-icons/fi'
 import ActionReceiptModal from '../../../components/ActionReceiptModal.jsx'
 import ConfirmDialog from '../../../components/ConfirmDialog.jsx'
@@ -21,9 +20,9 @@ import StatusBadge from '../../../components/StatusBadge.jsx'
 import { getReports } from '../../../data/reports.js'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import {
-  listActiveInspectors,
   sendReporterUpdate,
   subscribeRecord,
+  transitionReport,
   updateReportWithAudit,
 } from '../../../services/firestoreService.js'
 import { getReportCode } from '../../../utils/reportCode.js'
@@ -38,6 +37,8 @@ import {
   reportSourceLabel,
 } from '../../../utils/reportRecord.js'
 import LguCaseInformation from '../authority-cases/LguCaseInformation.jsx'
+import BfarWorkflowPanel, { WorkflowNote } from './BfarWorkflowPanel.jsx'
+import { CLOSE_OUTCOMES, noteError, NOTE_MAX } from '../../../utils/reportWorkflow.js'
 import { isLguReportVisible, vendorOrStall } from './lguReports.js'
 import './ReportDetail.css'
 
@@ -102,13 +103,9 @@ export default function ReportDetail() {
 
 function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
   const assignable = isReportAssignable(report)
-  const workflowLocked = ['forwarded-lgu', 'under-lgu-action', 'resolved'].includes(report.status)
   const missingCanonicalFields = report.compatibility?.canonicalFieldsMissing || []
   const needsCanonicalRepair = isFirebaseEnabled && missingCanonicalFields.length > 0
-  const [inspectors, setInspectors] = useState([])
-  const [assignedInspectorId, setAssignedInspectorId] = useState(report.assignedInspectorId || '')
-  const [status, setStatus] = useState(report.status || 'submitted')
-  const [isSaving, setSaving] = useState(false)
+    && ['forwarded-lgu', 'under-lgu-action'].includes(report.status)
   const [message, setMessage] = useState(error)
   const [conclusion, setConclusion] = useState(report.reporterUpdate?.conclusion || '')
   const [reporterMessage, setReporterMessage] = useState(report.reporterUpdate?.message || '')
@@ -120,109 +117,29 @@ function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
   const reporter = reporterOf(report)
 
   useEffect(() => {
-    if (!assignable) return undefined
-    let active = true
-    listActiveInspectors()
-      .then((items) => active && setInspectors(items))
-      .catch((item) => active && setMessage(item.message || 'Unable to load inspectors.'))
-    return () => { active = false }
-  }, [assignable])
-
-  useEffect(() => {
-    setAssignedInspectorId(report.assignedInspectorId || '')
-    setStatus(report.status || 'submitted')
-  }, [report])
-
-  useEffect(() => {
     if (!report.reporterUpdate) return
     setConclusion(report.reporterUpdate.conclusion || '')
     setReporterMessage(report.reporterUpdate.message || '')
   }, [report.reporterUpdate])
 
-  async function saveWorkflow() {
-    const selectedInspector = inspectors.find((item) => item.id === assignedInspectorId)
-    if (assignable && !selectedInspector) {
-      setWorkflowError('Choose an active inspector before saving.')
-      return false
-    }
-    const inspector = selectedInspector || { id: '', name: 'Field inspector submission' }
-    const firstAssignment = assignable && !report.assignedInspectorId
-    const nextStatus = firstAssignment ? 'assigned' : status
-    const canonicalFields = canonicalReportFields(report)
-    const workflowUpdate = assignable
-      ? {
-        ...canonicalFields,
-        assignedInspectorId: inspector.id,
-        assignedInspectorName: displayName(inspector),
-        status: nextStatus,
-      }
-      : { ...canonicalFields, status: nextStatus }
-    if (nextStatus === 'forwarded-lgu') {
-      workflowUpdate.forwardedBy = {
-        uid: user.uid || 'bfar-admin',
-        name: user.name || 'BFAR-NCR Admin',
-        role: 'bfar_admin',
-      }
-    }
-    if (nextStatus === 'under-review') {
-      workflowUpdate.reviewedBy = {
-        uid: user.uid || 'bfar-admin',
-        name: user.name || 'BFAR-NCR Admin',
-        role: 'bfar_admin',
-      }
-    }
-    setSaving(true)
-    setMessage('')
+  // Older mobile reports can be missing the market fields the LGU query needs.
+  async function completeRecord() {
     setWorkflowError('')
     try {
-      await updateReportWithAudit(
-        report.id,
-        workflowUpdate,
-        {
-          actorId: user.uid || 'bfar-admin',
-          actorName: user.name || 'BFAR-NCR Admin',
-          action: needsCanonicalRepair
-            ? 'Completed legacy report fields'
-            : firstAssignment ? 'Assigned inspector to report' : 'Updated inspection report',
-          details: `${titleOf(report)} — ${displayName(inspector)} · ${nextStatus}`,
-          category: 'Report Management',
-          marketId: 'pasig',
-        },
-      )
-      setMessage(needsCanonicalRepair
-        ? 'The report now contains the required Pasig market fields and is available to the LGU escalation query.'
-        : firstAssignment
-        ? 'Inspector assignment saved in Firestore. Mobile assignment sync can be enabled when the updated report module is added to the inspector app.'
-        : 'Report workflow updated.')
-      setReceipt({
-        title: workflowReceiptTitle({ assignable, firstAssignment, nextStatus, needsCanonicalRepair }),
-        reference: getReportCode(report),
-        details: [
-          { label: 'Status', value: statusLabel(nextStatus) },
-          { label: 'Authority', value: 'BFAR-NCR' },
-          { label: 'Completed by', value: user.name || 'BFAR-NCR Admin' },
-          { label: 'Recorded', value: formatDate(new Date().toISOString()) },
-        ],
-        nextStep: workflowNextStep(nextStatus),
+      await updateReportWithAudit(report.id, canonicalReportFields(report), {
+        actorId: user.uid || 'bfar-admin',
+        actorName: user.name || 'BFAR-NCR Admin',
+        action: 'Completed legacy report fields',
+        details: getReportCode(report),
+        category: 'Report Management',
+        marketId: 'pasig',
       })
+      setMessage('The missing market fields were added, so the LGU can find this report.')
       return true
     } catch (item) {
-      setWorkflowError(reportWorkflowError(item))
+      setWorkflowError(item.message || 'Unable to complete this record.')
       return false
-    } finally {
-      setSaving(false)
     }
-  }
-
-  function requestWorkflowConfirmation() {
-    const selectedInspector = inspectors.find((item) => item.id === assignedInspectorId)
-    if (assignable && !selectedInspector) {
-      setMessage('Choose an active inspector before saving.')
-      return
-    }
-    setMessage('')
-    setWorkflowError('')
-    setWorkflowConfirmOpen(true)
   }
 
   async function sendConclusion() {
@@ -320,32 +237,14 @@ function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
         {report.assessment && <InspectionEvidence assessment={report.assessment} />}
 
         <InfoCard title={assignable ? 'Field validation assignment' : 'BFAR review workflow'} icon={FiShield}>
-          {!assignable && <p className="workflow-guidance">{workflowLocked ? (report.status === 'resolved' ? 'The LGU decision has been received. Review it below and communicate the approved conclusion to the original reporter.' : 'This case is awaiting a decision from the Pasig Public Market administrator.') : 'This report was submitted by an inspector and does not require reassignment. Review the evidence before forwarding a valid case to the LGU.'}</p>}
-          <label className="detail-field" hidden={!assignable}>
-            <span>Assigned inspector</span>
-            <select value={assignedInspectorId} onChange={(event) => setAssignedInspectorId(event.target.value)}>
-              <option value="">Choose an active inspector…</option>
-              {inspectors.map((inspector) => <option key={inspector.id} value={inspector.id}>{displayName(inspector)}</option>)}
-            </select>
-          </label>
-          <label className="detail-field">
-            <span>{assignable ? 'Assignment status' : 'BFAR disposition'}</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value)} disabled={workflowLocked || (assignable && !report.assignedInspectorId)}>
-              <option value="submitted">Submitted</option>
-              {!assignable && <option value="under-review">Under BFAR Review</option>}
-              {!assignable && <option value="needs-revision">Needs Revision</option>}
-              {assignable && <option value="assigned">Assigned</option>}
-              {assignable && <option value="in progress">In Progress</option>}
-              <option value="forwarded-lgu">Forwarded to LGU</option>
-              {report.status === 'resolved' && <option value="resolved">Resolved by LGU</option>}
-            </select>
-          </label>
-          <div className="review-action-row">
-            {workflowLocked && needsCanonicalRepair && <button className="btn btn-primary btn-sm" onClick={requestWorkflowConfirmation} disabled={isSaving}><FiCheckCircle /> {isSaving ? 'Completing record…' : 'Complete record for LGU'}</button>}
-            <button className="btn btn-primary btn-sm" onClick={requestWorkflowConfirmation} disabled={workflowLocked || isSaving || (assignable && !assignedInspectorId)}>
-              {assignable ? <FiUserPlus /> : <FiCheckCircle />} {workflowLocked ? (report.status === 'resolved' ? 'Resolved by LGU' : 'Awaiting LGU decision') : isSaving ? 'Saving…' : assignable ? report.assignedInspectorId ? 'Save workflow' : 'Assign inspector' : status === 'forwarded-lgu' ? 'Forward to LGU' : 'Save BFAR review'}
-            </button>
-          </div>
+          {isFirebaseEnabled
+            ? <BfarWorkflowPanel key={report.id} report={report} reporter={reporter} user={user} canonicalFields={canonicalReportFields(report)} onReceipt={(next) => setReceipt({
+              ...next,
+              reference: getReportCode(report),
+              details: [...next.details, { label: 'Recorded', value: formatDate(new Date().toISOString()) }],
+            })} />
+            : <p className="workflow-guidance">Sample record. Report steps are available when Firebase data is enabled.</p>}
+          {needsCanonicalRepair && <button className="btn btn-outline btn-sm" onClick={() => { setWorkflowError(''); setWorkflowConfirmOpen(true) }}><FiCheckCircle /> Complete record for LGU</button>}
           {message && <p className="bfar-review-status">{message}</p>}
         </InfoCard>
 
@@ -377,11 +276,11 @@ function BfarReportReview({ report, user, error, isFirebaseEnabled }) {
     <ConfirmDialog
       open={workflowConfirmOpen}
       onClose={() => { setWorkflowConfirmOpen(false); setWorkflowError('') }}
-      onConfirm={saveWorkflow}
-      title={workflowConfirmationTitle({ assignable, report, status })}
-      message={workflowConfirmationMessage({ assignable, report, status })}
-      details={workflowConfirmationDetails({ assignable, report, status, assignedInspectorId, inspectors })}
-      confirmLabel={workflowConfirmationLabel({ assignable, report, status })}
+      onConfirm={completeRecord}
+      title="Complete the LGU report record?"
+      message="This adds the missing Pasig market fields so the LGU can find the report. The inspection evidence is not changed."
+      details={[{ label: 'Report', value: getReportCode(report) }]}
+      confirmLabel="Complete record"
       pendingLabel="Saving…"
       error={workflowError}
     />
@@ -434,10 +333,10 @@ function InspectionEvidence({ assessment }) {
         <Fact label="Model confidence" value={assessment.confidence === null ? 'Not recorded' : `${assessment.confidence}%`} />
         <Fact label="Shelf life" value={assessment.shelfLife === null ? 'Not recorded' : withUnit(assessment.shelfLife, 'hours')} />
         <Fact label="Storage recommendation" value={assessment.storageRecommendation} />
-        <Fact label="Temperature" value={withUnit(sensor.temperature, '°C')} />
-        <Fact label="Humidity" value={withUnit(sensor.humidity, '%')} />
+        <Fact label="Temperature" value={sensorReading(sensor.temperature, '°C')} />
+        <Fact label="Humidity" value={sensorReading(sensor.humidity, '%')} />
         <Fact label="Ammonia" value={evidenceValue(sensor.ammonia)} />
-        <Fact label="Gas resistance" value={withUnit(sensor.gasResistance, 'kΩ')} />
+        <Fact label="Gas resistance" value={sensorReading(sensor.gasResistance, 'kΩ')} />
         <Fact label="GPS coordinates" value={hasLocation ? `${location.latitude}, ${location.longitude}` : 'Not recorded'} />
         <Fact label="Captured" value={assessment.timestamp ? formatDate(assessment.timestamp) : 'Not recorded'} />
       </dl>
@@ -555,7 +454,7 @@ function ReporterOutcome({
 
 function LguInspectionEvidence({ assessment }) {
   const { freshness, imageUrl, fishType, sensor, location } = assessment
-  const tones = { Fresh: 'fresh', 'Moderately Fresh': 'moderate', 'Not Fresh': 'not-fresh' }
+  const tones = { Fresh: 'fresh', 'Moderately Fresh': 'moderate', 'Not Fresh': 'not-fresh', Spoiled: 'not-fresh' }
   const hasEstimate = Object.hasOwn(tones, freshness)
   const hasCoordinate = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value))
   const point = hasCoordinate(location.latitude) && hasCoordinate(location.longitude)
@@ -571,7 +470,7 @@ function LguInspectionEvidence({ assessment }) {
     ['Captured', assessment.timestamp && formatDate(assessment.timestamp)],
     ['Detected parts', assessment.detectedParts.map(part => part?.class || part?.name).filter(Boolean).join(', ')],
     ...[['Temperature', sensor.temperature, '°C'], ['Humidity', sensor.humidity, '%'], ['Gas resistance', sensor.gasResistance, 'kΩ']].map(([label, value, unit]) => [
-      label, value != null && value !== '' && (Number(value) === 0 ? 'Zero recorded (measurement unconfirmed)' : withUnit(value, unit)),
+      label, value != null && value !== '' && sensorReading(value, unit),
     ]),
     ['Recorded ammonia indicator', sensor.ammonia],
   ].filter(([, value]) => value !== null && value !== undefined && value !== false && value !== '' && value !== 'Not recorded')
@@ -606,6 +505,9 @@ function LguReportAction({ report, user, error, updatedAt }) {
   const [acknowledgeOpen, setAcknowledgeOpen] = useState(false)
   const [receipt, setReceipt] = useState(null)
   const [decisionError, setDecisionError] = useState('')
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [returnReason, setReturnReason] = useState('')
+  const returned = report.status === 'under-review'
 
   useEffect(() => {
     setAction(report.lguAction || '')
@@ -618,10 +520,11 @@ function LguReportAction({ report, user, error, updatedAt }) {
     setMessage('')
     setDecisionError('')
     try {
-      await updateReportWithAudit(
+      await transitionReport(
         report.id,
+        'lgu_acknowledge',
+        'market_admin',
         {
-          status: 'under-lgu-action',
           lguAcknowledgedBy: {
             uid: user.uid || 'lgu-admin',
             name: user.name || 'Pasig Public Market Admin',
@@ -660,6 +563,35 @@ function LguReportAction({ report, user, error, updatedAt }) {
     }
   }
 
+  async function returnToBfar() {
+    const reason = returnReason.trim()
+    const problem = noteError(reason)
+    if (problem) { setDecisionError(problem); return false }
+    const actor = { uid: user.uid || 'lgu-admin', name: user.name || 'Pasig Public Market Admin', role: 'market_admin' }
+    setDecisionError('')
+    try {
+      await transitionReport(
+        report.id,
+        'lgu_return',
+        'market_admin',
+        { lguReturn: { reason, returnedBy: actor }, marketId: 'pasig', assignedMarket: 'Pasig Public Market' },
+        {
+          actorId: actor.uid,
+          actorName: actor.name,
+          action: 'Returned report to BFAR-NCR',
+          details: getReportCode(report),
+          category: 'LGU Case Action',
+          marketId: 'pasig',
+        },
+      )
+      setMessage('Report returned to BFAR-NCR.')
+      return true
+    } catch (item) {
+      setDecisionError(item.message || 'Unable to return this report.')
+      return false
+    }
+  }
+
   async function submitDecision() {
     if (!action || caseResolved) return false
     if (remarks.trim().length < 10) {
@@ -670,10 +602,11 @@ function LguReportAction({ report, user, error, updatedAt }) {
     setMessage('')
     setDecisionError('')
     try {
-      await updateReportWithAudit(
+      await transitionReport(
         report.id,
+        'lgu_decide',
+        'market_admin',
         {
-          status: 'resolved',
           lguAction: action,
           lguRemarks: remarks.trim(),
           resolvedBy: {
@@ -741,7 +674,11 @@ function LguReportAction({ report, user, error, updatedAt }) {
     </div>
     {report.assessment && <LguInspectionEvidence assessment={report.assessment} />}
     <InfoCard title="Administrative action" icon={FiCheckCircle}>
-      {caseResolved ? (
+      {returned ? (
+        <WorkflowNote title="Returned to BFAR-NCR" text={report.lguReturn?.reason || 'BFAR-NCR is reviewing this report.'} />
+      ) : report.bfarDecision && caseResolved ? (
+        <WorkflowNote title={`Closed by BFAR-NCR — ${CLOSE_OUTCOMES[report.bfarDecision.outcome] || 'Outcome not recorded'}`} text="No LGU action is needed." />
+      ) : caseResolved ? (
         <dl className="detail-facts lgu-decision">
           <Fact label="Recorded decision" value={report.lguAction ? actionLabel(report.lguAction) : 'Not recorded'} />
           <Fact label="Remarks" value={report.lguRemarks || 'Not recorded'} />
@@ -754,12 +691,14 @@ function LguReportAction({ report, user, error, updatedAt }) {
               <option value="warning">Issue a written warning</option>
               <option value="remove">Remove product from sale</option>
               <option value="suspend">Suspend vendor operations</option>
+              <option value="no-violation">No violation found</option>
             </select>
           </label>
           <label className="detail-field"><span>Remarks</span>
             <textarea value={remarks} onChange={event => setRemarks(event.target.value)} placeholder="Explain your decision in at least 10 characters." />
           </label>
           <button className="btn btn-primary btn-sm" disabled={!action || remarks.trim().length < 10 || isSaving} onClick={() => { setDecisionError(''); setConfirmOpen(true) }}><FiSend /> Submit final decision</button>
+          <button className="btn btn-outline btn-sm" type="button" disabled={isSaving} onClick={() => { setReturnReason(''); setDecisionError(''); setReturnOpen(true) }}>Return to BFAR</button>
         </div>
       ) : (
         <div className="lgu-action">
@@ -785,6 +724,21 @@ function LguReportAction({ report, user, error, updatedAt }) {
     pendingLabel="Submitting…"
     error={decisionError}
   />
+  <ConfirmDialog
+    open={returnOpen}
+    onClose={() => { setReturnOpen(false); setDecisionError('') }}
+    onConfirm={returnToBfar}
+    title="Return this report to BFAR-NCR?"
+    message="Use this when the evidence is incomplete or the report is outside the LGU's authority."
+    details={[{ label: 'Report', value: getReportCode(report) }]}
+    confirmLabel="Return to BFAR"
+    pendingLabel="Returning…"
+    error={decisionError}
+  >
+    <label className="detail-field"><span>Reason for BFAR-NCR</span>
+      <textarea rows={4} maxLength={NOTE_MAX} value={returnReason} onChange={event => setReturnReason(event.target.value)} placeholder="At least 10 characters." />
+    </label>
+  </ConfirmDialog>
   <ConfirmDialog
     open={acknowledgeOpen}
     onClose={() => { setAcknowledgeOpen(false); setDecisionError('') }}
@@ -816,6 +770,9 @@ function History({ report }) {
   return <ol className="action-history">
     {report.reporterUpdate?.sentAt && <li><strong>Conclusion sent to reporter</strong><span>{report.reporterUpdate.sentByName || 'BFAR-NCR Admin'} · {formatDate(report.reporterUpdate.sentAt)}</span></li>}
     {report.lguAction && <li><strong>LGU action completed</strong><span>{report.resolvedBy?.name || 'Pasig Public Market Admin'} · {actionLabel(report.lguAction)} · {formatDate(report.resolvedAt || report.updatedAt)}</span></li>}
+    {report.bfarDecision && <li><strong>Closed by BFAR-NCR</strong><span>{report.bfarDecision.decidedBy?.name || 'BFAR-NCR Admin'} · {CLOSE_OUTCOMES[report.bfarDecision.outcome] || 'Outcome not recorded'} · {formatDate(report.bfarDecision.decidedAt)}</span></li>}
+    {report.revisionRequest && <li><strong>Revision requested</strong><span>{report.revisionRequest.requestedBy?.name || 'BFAR-NCR Admin'} · {formatDate(report.revisionRequest.requestedAt)}</span></li>}
+    {report.lguReturn && <li><strong>Returned to BFAR-NCR</strong><span>{report.lguReturn.returnedBy?.name || 'Pasig Public Market Admin'} · {formatDate(report.lguReturn.returnedAt)}</span></li>}
     {report.lguAcknowledgedAt && <li><strong>Received by Pasig LGU</strong><span>{report.lguAcknowledgedBy?.name || 'Pasig Public Market Admin'} · {formatDate(report.lguAcknowledgedAt)}</span></li>}
     {report.forwardedAt && <li><strong>Forwarded to Pasig LGU</strong><span>{report.forwardedBy?.name || 'BFAR-NCR Admin'} · {formatDate(report.forwardedAt)}</span></li>}
     {report.inProgressAt && <li><strong>Field validation started</strong><span>{report.assignedInspectorName || 'Assigned inspector'} · {formatDate(report.inProgressAt)}</span></li>}
@@ -844,7 +801,7 @@ function reporterOf(report) {
 }
 
 function actionLabel(action) {
-  return ({ warning: 'Written warning issued', remove: 'Product removed from sale', suspend: 'Vendor operations suspended' })[action]
+  return ({ warning: 'Written warning issued', remove: 'Product removed from sale', suspend: 'Vendor operations suspended', 'no-violation': 'No violation found' })[action]
     || 'LGU conclusion recorded'
 }
 
@@ -865,86 +822,16 @@ function canonicalReportFields(report) {
     sourceType: report.sourceType || 'inspector',
   }
 }
-function displayName(inspector) { return inspector.name || inspector.displayName || inspector.email || `Inspector ${inspector.id.slice(0, 6)}` }
 function timestampValue(value) { return value?.toMillis?.() || (typeof value === 'string' ? Date.parse(value) || 0 : 0) }
 function formatDate(value) { const timestamp = timestampValue(value); return timestamp ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp)) : 'Not recorded' }
 function statusLabel(status) { return String(status || 'submitted').replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) }
 function evidenceValue(value) { return value === null || value === undefined || value === '' ? 'Not recorded' : String(value) }
+// The Inspector app saves 0 when no sensor is connected.
+function sensorReading(value, unit) {
+  return value != null && value !== '' && Number(value) === 0 ? 'Zero recorded (measurement unconfirmed)' : withUnit(value, unit)
+}
 function withUnit(value, unit) {
   const text = evidenceValue(value)
   if (text === 'Not recorded' || text.toLowerCase().includes(unit.toLowerCase())) return text
   return unit === '%' ? `${text}%` : `${text} ${unit}`
-}
-
-function workflowTargetStatus({ assignable, report, status }) {
-  return assignable && !report.assignedInspectorId ? 'assigned' : status
-}
-
-function workflowConfirmationTitle(context) {
-  if (context.report.compatibility?.canonicalFieldsMissing?.length && ['forwarded-lgu', 'under-lgu-action'].includes(context.report.status)) return 'Complete the LGU report record?'
-  const nextStatus = workflowTargetStatus(context)
-  if (context.assignable && !context.report.assignedInspectorId) return 'Assign this report to an inspector?'
-  if (nextStatus === 'under-review') return 'Acknowledge and start BFAR review?'
-  if (nextStatus === 'needs-revision') return 'Return this report for revision?'
-  if (nextStatus === 'forwarded-lgu') return 'Forward this report to Pasig LGU?'
-  return 'Save this workflow update?'
-}
-
-function workflowConfirmationMessage(context) {
-  if (context.report.compatibility?.canonicalFieldsMissing?.length && ['forwarded-lgu', 'under-lgu-action'].includes(context.report.status)) return 'This will add the required Pasig market fields so the LGU can retrieve the report consistently. Existing inspection evidence will be preserved.'
-  const nextStatus = workflowTargetStatus(context)
-  if (context.assignable && !context.report.assignedInspectorId) return 'The selected inspector will receive this assignment through the shared reports collection.'
-  if (nextStatus === 'under-review') return 'This records that BFAR-NCR has received the report and started reviewing its evidence.'
-  if (nextStatus === 'needs-revision') return 'The report will remain with BFAR-NCR and be marked as requiring additional or corrected information.'
-  if (nextStatus === 'forwarded-lgu') return 'Pasig LGU will receive this case for acknowledgment and administrative action. Review the report details before continuing.'
-  return 'The selected status and workflow details will be saved to the shared report record and audit trail.'
-}
-
-function workflowConfirmationDetails({ assignable, report, status, assignedInspectorId, inspectors }) {
-  const nextStatus = workflowTargetStatus({ assignable, report, status })
-  const details = [
-    { label: 'Report', value: getReportCode(report) },
-    { label: 'Market', value: marketOf(report) },
-    { label: 'New status', value: statusLabel(nextStatus) },
-  ]
-  if (assignable) {
-    const inspector = inspectors.find((item) => item.id === assignedInspectorId)
-    details.push({ label: 'Inspector', value: inspector ? displayName(inspector) : 'Not selected' })
-  }
-  return details
-}
-
-function workflowConfirmationLabel(context) {
-  if (context.report.compatibility?.canonicalFieldsMissing?.length && ['forwarded-lgu', 'under-lgu-action'].includes(context.report.status)) return 'Complete record'
-  const nextStatus = workflowTargetStatus(context)
-  if (context.assignable && !context.report.assignedInspectorId) return 'Assign inspector'
-  if (nextStatus === 'under-review') return 'Start review'
-  if (nextStatus === 'needs-revision') return 'Request revision'
-  if (nextStatus === 'forwarded-lgu') return 'Forward to LGU'
-  return 'Save update'
-}
-
-function workflowReceiptTitle({ assignable, firstAssignment, nextStatus, needsCanonicalRepair }) {
-  if (needsCanonicalRepair) return 'Report record completed for LGU access'
-  if (assignable && firstAssignment) return 'Inspector assignment recorded'
-  if (nextStatus === 'under-review') return 'BFAR-NCR receipt acknowledged'
-  if (nextStatus === 'needs-revision') return 'Revision request recorded'
-  if (nextStatus === 'forwarded-lgu') return 'Report forwarded to Pasig LGU'
-  return 'Report workflow updated'
-}
-
-function workflowNextStep(status) {
-  if (status === 'assigned') return 'The assigned inspector can now receive and work on this report in the Inspector application.'
-  if (status === 'under-review') return 'BFAR-NCR should review the inspection evidence and decide whether the case requires revision or LGU escalation.'
-  if (status === 'needs-revision') return 'The report remains open while the required supporting information is completed.'
-  if (status === 'forwarded-lgu') return 'Pasig LGU must acknowledge receipt before recording its enforcement decision.'
-  return 'The updated status is visible to authorized users in real time.'
-}
-
-function reportWorkflowError(error) {
-  const denied = String(error?.code || '').includes('permission-denied')
-    || /missing or insufficient permissions/i.test(error?.message || '')
-  return denied
-    ? 'This Inspector report uses the nested mobile schema, but the compatible Firestore forwarding rules are not active yet. Publish the latest firestore.rules file and try again.'
-    : error?.message || 'Unable to save the report.'
 }

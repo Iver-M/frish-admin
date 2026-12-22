@@ -8,9 +8,8 @@ const notifications = await readFile(new URL('../src/pages/admin/notifications/N
 const receipt = await readFile(new URL('../src/components/ActionReceiptModal.jsx', import.meta.url), 'utf8')
 
 test('report workflow separates BFAR and LGU acknowledgements from final resolution', () => {
-  assert.match(reportDetail, /value="under-review">Under BFAR Review/)
   assert.match(reportDetail, /Acknowledge case/)
-  assert.match(reportDetail, /status: 'under-lgu-action'/)
+  assert.match(reportDetail, /'lgu_acknowledge'/)
   assert.match(reportDetail, /Submit final decision/)
 })
 

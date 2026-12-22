@@ -29,6 +29,7 @@ import {
 } from '../../../services/authorityCasesBoundary.js'
 import { getReportCode } from '../../../utils/reportCode.js'
 import { normalizeReportStatus } from '../../../utils/reportRecord.js'
+import { caseQueue, reportQueue } from '../../../utils/reportWorkflow.js'
 import { getAssessmentCode, scanTimestampValue as timestampValue } from '../../../utils/scanRecord.js'
 import { scopeByMarket } from '../../../utils/scopeByMarket.js'
 import DashboardAnalytics from './DashboardAnalytics.jsx'
@@ -201,7 +202,7 @@ export default function Dashboard() {
       inspector.name || inspector.displayName || inspector.email || 'Inspector',
     ]))
     const reports = scopeByMarket(liveReports.map((report) => normalizeReport(report, inspectorNames)), user)
-      .filter((report) => !isMarketAdmin || LGU_VISIBLE_STATUSES.has(report.status))
+      .filter((report) => !isMarketAdmin || (LGU_VISIBLE_STATUSES.has(report.status) && (!report.bfarDecision || report.lguReturn)))
       .sort((a, b) => timestampValue(b.updatedAt || b.createdAt) - timestampValue(a.updatedAt || a.createdAt))
 
     if (isMarketAdmin) {
@@ -342,13 +343,14 @@ function RecentActivity({ items, loading, unavailable }) {
 function ConsumerWorkflowPanel({ concerns, cases, loading, error }) {
   const assigned = cases.filter((item) => ['assigned', 'in_progress'].includes(item.status)).length
   const lgu = cases.filter((item) => item.status === 'forwarded_lgu').length
+  const needsBfar = cases.filter((item) => caseQueue(item) === 'action').length
   return <section className="dashboard-panel dashboard-panel--consumer">
     <PanelHeading title="Consumer concerns and cases" subtitle="See what is waiting for BFAR, Inspectors, or the LGU" to="/reports?view=consumer-intake" />
     {error ? <ErrorPanel message={error} /> : loading ? <LoadingSkeleton type="table" rows={2} /> : <div className="consumer-workflow-summary">
       <Link to="/reports?view=consumer-intake"><span className="consumer-workflow-summary__step">Intake</span><strong>{concerns.length}</strong><span>Awaiting BFAR review</span><FiArrowRight aria-hidden="true" /></Link>
       <Link to="/reports?view=consumer-cases"><span className="consumer-workflow-summary__step">Validation</span><strong>{assigned}</strong><span>Assigned or investigating</span><FiArrowRight aria-hidden="true" /></Link>
       <Link to="/reports?view=consumer-cases"><span className="consumer-workflow-summary__step">LGU action</span><strong>{lgu}</strong><span>Forwarded to Pasig LGU</span><FiArrowRight aria-hidden="true" /></Link>
-      <Link to="/reports?view=consumer-cases"><span className="consumer-workflow-summary__step">All cases</span><strong>{cases.length}</strong><span>Total accepted concerns</span><FiArrowRight aria-hidden="true" /></Link>
+      <Link to="/reports?view=consumer-cases"><span className="consumer-workflow-summary__step">Your action</span><strong>{needsBfar}</strong><span>Of {cases.length} accepted cases</span><FiArrowRight aria-hidden="true" /></Link>
     </div>}
   </section>
 }
@@ -488,7 +490,7 @@ function bfarStats(scans, reports, inspectors, consumerConcerns = [], authorityC
   const activeInspectors = inspectors.filter((item) => normalizeAccountStatus(item) === 'active').length
   const inspectorQueue = reports.filter(isBfarActionable).length
   const consumerQueue = consumerConcerns.length
-    + authorityCases.filter((item) => item.status === 'submitted').length
+    + authorityCases.filter((item) => caseQueue(item) === 'action').length
   const classifiedScans = scans.filter((item) => item.status !== 'unknown')
   const freshScans = classifiedScans.filter((item) => item.status === 'fresh').length
   const passRate = classifiedScans.length ? `${Math.round((freshScans / classifiedScans.length) * 100)}%` : '—'
@@ -580,14 +582,13 @@ function reportActivityTitle(status) {
     'under-review': 'Report under BFAR review',
     'needs-revision': 'Report returned for revision',
     'forwarded-lgu': 'Report escalated to LGU',
-    resolved: 'LGU case resolved',
+    resolved: 'Report resolved',
     closed: 'Report closed',
   })[status] || 'Report updated'
 }
 
 function isBfarActionable(report) {
-  return ['submitted', 'under-review', 'needs-revision'].includes(report.status)
-    || (report.status === 'resolved' && report.lguAction && !report.reporterUpdate)
+  return reportQueue(report) === 'action'
 }
 
 function workflowLabel(status) {

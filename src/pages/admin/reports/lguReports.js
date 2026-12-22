@@ -6,13 +6,15 @@ export const LGU_STATUSES = [
   { value: 'all', label: 'All statuses' },
   { value: 'forwarded-lgu', label: 'Awaiting LGU action' },
   { value: 'under-lgu-action', label: 'Under LGU action' },
-  { value: 'under-review', label: 'Decision sent to BFAR' },
+  { value: 'under-review', label: 'With BFAR-NCR' },
   { value: 'resolved', label: 'Resolved' },
 ]
 
 export function isLguReportVisible(report, user) {
   return report.marketId === user?.marketId
     && LGU_STATUSES.slice(1).some(({ value }) => value === report.status)
+    // Reports BFAR is reviewing or closed itself stay private unless the LGU handled them.
+    && (Boolean(report.lguReturn) || (report.status !== 'under-review' && !report.bfarDecision))
 }
 
 export function vendorOrStall(report) {
@@ -44,7 +46,7 @@ export function lguCaseRows(reports, consumerCases, user) {
     csvSource: report.sourceType,
     csvInspector: report.assignedInspectorName,
     path: `/reports/${encodeURIComponent(report.id)}`,
-    action: report.status === 'resolved' ? 'View decision' : 'Review & decide',
+    action: ['resolved', 'under-review'].includes(report.status) ? 'View report' : 'Review & decide',
   }))
 
   const consumerRows = consumerCases.filter(record => record.marketId === user?.marketId

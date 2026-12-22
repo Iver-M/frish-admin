@@ -5,6 +5,7 @@ import { AUTHORITY_CASES_IS_CLOUD, AUTHORITY_CASES_RUNTIME_ENABLED, AUTHORITY_RU
 import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
 import AuthorityCaseActions from './AuthorityCaseActions.jsx'
 import AuthorityEvidenceViewer from './AuthorityEvidenceViewer.jsx'
+import CaseQueue from './CaseQueue.jsx'
 import CaseReviewRecords from './CaseReviewRecords.jsx'
 import LguCaseInformation from './LguCaseInformation.jsx'
 import ConsumerWorkflow from '../consumer-intake/ConsumerWorkflow.jsx'
@@ -71,11 +72,9 @@ function AuthorityCasesView({ caseId, embedded }) {
     {error && <div className="intake-alert" role="alert">{error}</div>}
     {loadState === 'loading' ? <p className="intake-state" role="status">Loading authority cases…</p> : error ? null : loadState === 'waiting' ? (
       <p className="intake-state" role="status">{caseId ? 'Waiting for a connection to confirm this case. Case actions require server confirmation.' : 'Waiting for a connection to confirm the case list.'}</p>
-    ) : caseId ? <CaseDetail record={record?.caseId === caseId ? record : null} user={user} lguView={lguView} backPath={listPath} /> : <CaseList records={records.filter(item => isAuthorityCaseRefForUser(item.id, user))} detailPath={detailPath} />}
+    ) : caseId ? <CaseDetail record={record?.caseId === caseId ? record : null} user={user} lguView={lguView} backPath={listPath} /> : <CaseQueue records={records.filter(item => isAuthorityCaseRefForUser(item.id, user))} detailPath={detailPath} user={user} />}
   </Root>
 }
-
-function CaseList({ records, detailPath }) { return <section className="intake-panel"><header><div><p className="workspace-kicker">CONSUMER AUTHORITY CASES</p><h2>Promoted cases</h2></div><span>{records.length} cases</span></header>{records.length ? <div className="intake-list">{records.map((record) => <article key={record.id}><div><strong>{record.title}</strong><span>{record.assignedMarket}</span></div><p>{record.vendorOrStall} · {record.description}</p><footer><span className="prototype-badge">{pretty(record.status)}</span><Link className="btn btn-outline btn-sm" to={detailPath(record.id)}>Open case</Link></footer></article>)}</div> : <p className="intake-state">No Consumer authority cases have been promoted.</p>}</section> }
 
 function CaseDetail({ record, user, lguView, backPath }) {
   if (!record) return <>

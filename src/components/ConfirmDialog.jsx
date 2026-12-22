@@ -12,6 +12,7 @@ export default function ConfirmDialog({
   danger = false,
   error = '',
   details = [],
+  children,
 }) {
   const [isPending, setPending] = useState(false)
 
@@ -59,6 +60,7 @@ export default function ConfirmDialog({
           {details.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
         </dl>
       )}
+      {children}
       {error && (
         <p className="confirm-dialog__error" role="alert">
           {error}

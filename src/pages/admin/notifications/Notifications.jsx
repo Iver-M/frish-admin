@@ -8,6 +8,7 @@ import { getReportCode } from '../../../utils/reportCode.js'
 import { markNotificationRead, markNotificationsRead, subscribeNotificationReadState } from '../../../utils/notificationReadState.js'
 import { normalizeFeedbackRecord } from '../../../utils/feedbackRecord.js'
 import { normalizeReportRecord } from '../../../utils/reportRecord.js'
+import { bfarReturnedWork } from '../../../utils/reportWorkflow.js'
 import { normalizeScanRecord } from '../../../utils/scanRecord.js'
 import './Notifications.css'
 
@@ -146,7 +147,10 @@ export default function Notifications() {
       if (user?.role === 'market_admin' && record.status === 'forwarded_lgu' && isAuthorityCaseRefForUser(record.id, user)) return [{ id: `consumer-case-${record.id}-lgu`, title: 'Consumer case forwarded by BFAR-NCR', detail: `${record.title} — ${record.vendorOrStall || 'Vendor not recorded'}`, createdAt: record.updatedAt || record.createdAt, icon: FiBriefcase, kind: 'warning', path: `/reports?view=consumer-cases&caseId=${encodeURIComponent(record.id)}` }]
       return []
     })
-    return [...reportNotifications, ...consumerCaseNotifications, ...scanNotifications, ...feedbackNotifications]
+    const returnedWork = user?.role === 'bfar_admin'
+      ? bfarReturnedWork(reports.map(normalizeReportRecord), authorityCases).map((item) => ({ ...item, icon: FiCheckCircle, kind: 'alert' }))
+      : []
+    return [...returnedWork, ...reportNotifications, ...consumerCaseNotifications, ...scanNotifications, ...feedbackNotifications]
       .sort((a, b) => timestampValue(b.createdAt) - timestampValue(a.createdAt))
   }, [authorityCases, feedback, isFirebaseEnabled, reports, scans, user?.role])
 
@@ -174,5 +178,5 @@ export default function Notifications() {
   </div>
 }
 
-function timestampValue(value) { return value?.toMillis?.() || 0 }
+function timestampValue(value) { return value?.toMillis?.() || (typeof value === 'string' ? Date.parse(value) || 0 : 0) }
 function formatTimestamp(value) { const timestamp = timestampValue(value); return timestamp ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp)) : 'Just now' }

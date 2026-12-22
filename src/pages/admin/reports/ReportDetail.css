@@ -104,3 +104,8 @@
 .market-report-detail .case-more dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 .market-report-detail .detail-field { max-width: 48rem; }
 .market-report-detail .report-detail__layout > * { min-width: 0; }
+
+.report-workflow-actions { flex-wrap: wrap; gap: 10px; }
+.workflow-note { background: #fff8e6; border: 1px solid #ecd28a; border-radius: 10px; color: #4f3d08; font-size: 13px; line-height: 1.5; margin: 12px 0; overflow-wrap: anywhere; padding: 12px 14px; }
+.workflow-note p { margin: 4px 0 0; white-space: pre-wrap; }
+.confirm-dialog__details ~ .detail-field { margin-top: 14px; }
