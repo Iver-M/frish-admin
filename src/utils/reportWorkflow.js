@@ -61,6 +61,12 @@ export function caseQueue(record) {
   return ['assigned', 'in_progress', 'forwarded_lgu'].includes(record.status) ? 'waiting' : 'done'
 }
 
+// Which LGU queue an escalated row belongs to (statuses from lguReports.js).
+export function lguQueue(row) {
+  if (['forwarded-lgu', 'under-lgu-action'].includes(row.status)) return 'action'
+  return row.status === 'resolved' ? 'done' : 'waiting'
+}
+
 export function timeOf(value) {
   if (value?.toMillis) return value.toMillis()
   return typeof value === 'string' ? Date.parse(value) || 0 : 0

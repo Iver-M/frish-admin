@@ -4,6 +4,13 @@ import { test } from 'node:test'
 
 const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8')
 
+test('this repository can only deploy Hosting, never the shared rules', async () => {
+  for (const name of ['firebase.json', 'firebase.online-test.json']) {
+    const config = JSON.parse(await readFile(new URL(`../${name}`, import.meta.url), 'utf8'))
+    assert.deepEqual(Object.keys(config), ['hosting'], name)
+  }
+})
+
 test('merged Firestore rules retain every Inspector and admin collection boundary', () => {
   for (const collection of [
     'users',

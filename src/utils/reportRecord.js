@@ -88,6 +88,15 @@ export function normalizeAssessmentEvidence(assessment) {
   }
 }
 
+// Without a connected sensor the Inspector app saves 0 readings, "Low" ammonia
+// and 0 shelf life, so those values are not proof of a measurement.
+export function hasSensorReading(sensor = {}) {
+  return [sensor.temperature, sensor.humidity, sensor.gasResistance].some((value) => {
+    const text = String(value ?? '').trim()
+    return text !== '' && Number.parseFloat(text) !== 0
+  })
+}
+
 export function normalizeReportRecord(report = {}) {
   const nestedVendor = report.vendor && typeof report.vendor === 'object' ? report.vendor : {}
   const nestedInspector = report.inspector && typeof report.inspector === 'object' ? report.inspector : {}

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FiDownload, FiRotateCcw } from 'react-icons/fi'
+import QueueTabs from '../../../components/QueueTabs.jsx'
 import SearchBar from '../../../components/SearchBar.jsx'
 import StatusBadge from '../../../components/StatusBadge.jsx'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import { getReports } from '../../../data/reports.js'
 import { AUTHORITY_CASES_RUNTIME_ENABLED, AUTHORITY_RUNTIME_MESSAGE, isAuthorityCaseRefForUser } from '../../../services/authorityCasesBoundary.js'
 import { subscribeMarketRecords } from '../../../services/firestoreService.js'
+import { lguQueue, queueCounts, sortQueue, waitingLabel } from '../../../utils/reportWorkflow.js'
 import AuthorityCases, { useAuthorityCaseRecords } from '../authority-cases/AuthorityCases.jsx'
 import { downloadReportsCsv, filterLguCases, LGU_STATUSES, lguCaseRows, lguExportRow } from './lguReports.js'
 
@@ -31,9 +33,14 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
   const [query, setQuery] = useState(requestedSearch)
   const [source, setSource] = useState(requestedSource)
   const [status, setStatus] = useState('all')
+  // A search from the top bar must look through every case.
+  const [queue, setQueue] = useState(requestedSearch ? 'all' : 'action')
   const { records, loadState, error, reload } = useAuthorityCaseRecords({ user, enabled: true })
 
-  useEffect(() => setQuery(requestedSearch), [requestedSearch])
+  useEffect(() => {
+    setQuery(requestedSearch)
+    if (requestedSearch) setQueue('all')
+  }, [requestedSearch])
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined
     return subscribeMarketRecords('reports', user, (next) => {
@@ -50,7 +57,9 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
   const consumerCases = loadState === 'ready' && !error
     ? records.filter(record => isAuthorityCaseRefForUser(record.id, user))
     : []
-  const rows = filterLguCases(lguCaseRows(reports, consumerCases, user), query, source, status)
+  const matches = filterLguCases(lguCaseRows(reports, consumerCases, user), query, source, status)
+  const rows = sortQueue(matches.filter(row => queue === 'all' || lguQueue(row) === queue), lguQueue)
+  const filtered = Boolean(query || source !== 'all' || status !== 'all')
   const waiting = source !== 'inspector' && AUTHORITY_CASES_RUNTIME_ENABLED && !error && loadState !== 'ready'
   const inspectorLoading = source !== 'consumer' && reportsLoading
 
@@ -75,7 +84,7 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
       <select className="select-input" value={status} onChange={event => setStatus(event.target.value)} aria-label="Filter by report status">
         {LGU_STATUSES.map(filter => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
       </select>
-      {(query || source !== 'all' || status !== 'all') && (
+      {filtered && (
         <button className="btn btn-outline btn-sm" onClick={() => { setQuery(''); setSource('all'); setStatus('all') }}>
           <FiRotateCcw size={14} /> Clear
         </button>
@@ -92,6 +101,7 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
     {waiting && <p role="status">{loadState === 'waiting' ? 'Waiting for a connection to confirm Consumer cases.' : 'Loading Consumer cases…'}</p>}
     {inspectorLoading && <p role="status">Loading Inspector reports…</p>}
 
+    <QueueTabs value={queue} counts={queueCounts(matches, lguQueue)} onChange={setQueue} label="Escalated case queues" />
     <section className="bfar-report-board">
       <div className="bfar-report-board__heading">
         <h3>Escalated case queue</h3>
@@ -109,15 +119,16 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
               <span><b>Market</b>{row.market}</span>
               <span><b>Vendor or stall</b>{row.vendor}</span>
               <span><b>Reason</b>{row.reason}</span>
+              {lguQueue(row) !== 'done' && waitingLabel(row) && <span><b>Last step</b><em className="queue-waiting">{waitingLabel(row)}</em></span>}
             </div>
             <footer>
               {row.description && <span>{row.description}</span>}
-              <Link className={`btn btn-sm ${row.type === 'inspector' && row.status !== 'resolved' ? 'btn-primary' : 'btn-outline'}`} to={row.path}>{row.action}</Link>
+              <Link className={`btn btn-sm ${lguQueue(row) === 'action' ? 'btn-primary' : 'btn-outline'}`} to={row.path}>{row.action}</Link>
             </footer>
           </article>
         ))}
       </div> : !waiting && !inspectorLoading && (
-        <div className="bfar-report-board__empty">No available cases match the selected filters.</div>
+        <div className="bfar-report-board__empty">{filtered ? 'No cases in this list match the selected filters.' : queue === 'action' ? 'Nothing needs your action right now.' : 'No cases in this list.'}</div>
       )}
     </section>
   </>

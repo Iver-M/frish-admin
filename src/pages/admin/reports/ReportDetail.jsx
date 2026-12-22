@@ -32,6 +32,7 @@ import {
   PASIG_PUBLIC_MARKET_GEOFENCE,
 } from '../../../utils/locationIntegrity.js'
 import {
+  hasSensorReading,
   isReportAssignable,
   normalizeReportRecord,
   reportSourceLabel,
@@ -331,11 +332,11 @@ function InspectionEvidence({ assessment }) {
         <Fact label="Freshness" value={assessment.freshness} />
         <Fact label="Assessment result" value={assessment.overallStatus} />
         <Fact label="Model confidence" value={assessment.confidence === null ? 'Not recorded' : `${assessment.confidence}%`} />
-        <Fact label="Shelf life" value={assessment.shelfLife === null ? 'Not recorded' : withUnit(assessment.shelfLife, 'hours')} />
+        <Fact label="Shelf life" value={sensorReading(assessment.shelfLife, 'hours')} />
         <Fact label="Storage recommendation" value={assessment.storageRecommendation} />
         <Fact label="Temperature" value={sensorReading(sensor.temperature, '°C')} />
         <Fact label="Humidity" value={sensorReading(sensor.humidity, '%')} />
-        <Fact label="Ammonia" value={evidenceValue(sensor.ammonia)} />
+        <Fact label="Ammonia" value={ammoniaReading(sensor)} />
         <Fact label="Gas resistance" value={sensorReading(sensor.gasResistance, 'kΩ')} />
         <Fact label="GPS coordinates" value={hasLocation ? `${location.latitude}, ${location.longitude}` : 'Not recorded'} />
         <Fact label="Captured" value={assessment.timestamp ? formatDate(assessment.timestamp) : 'Not recorded'} />
@@ -465,14 +466,14 @@ function LguInspectionEvidence({ assessment }) {
   const readings = [
     ['Combined assessment score', score[assessment.overallStatus]],
     ['Model confidence', assessment.confidence != null && `${assessment.confidence}%`],
-    ['Estimated shelf life', assessment.shelfLife != null && withUnit(assessment.shelfLife, 'hours')],
+    ['Estimated shelf life', assessment.shelfLife != null && sensorReading(assessment.shelfLife, 'hours')],
     ['Storage recommendation', assessment.storageRecommendation],
     ['Captured', assessment.timestamp && formatDate(assessment.timestamp)],
     ['Detected parts', assessment.detectedParts.map(part => part?.class || part?.name).filter(Boolean).join(', ')],
     ...[['Temperature', sensor.temperature, '°C'], ['Humidity', sensor.humidity, '%'], ['Gas resistance', sensor.gasResistance, 'kΩ']].map(([label, value, unit]) => [
       label, value != null && value !== '' && sensorReading(value, unit),
     ]),
-    ['Recorded ammonia indicator', sensor.ammonia],
+    ['Recorded ammonia indicator', ammoniaReading(sensor)],
   ].filter(([, value]) => value !== null && value !== undefined && value !== false && value !== '' && value !== 'Not recorded')
 
   return <InfoCard title="Inspection evidence" icon={FiImage}>
@@ -829,6 +830,10 @@ function evidenceValue(value) { return value === null || value === undefined || 
 // The Inspector app saves 0 when no sensor is connected.
 function sensorReading(value, unit) {
   return value != null && value !== '' && Number(value) === 0 ? 'Zero recorded (measurement unconfirmed)' : withUnit(value, unit)
+}
+function ammoniaReading(sensor) {
+  const text = evidenceValue(sensor.ammonia)
+  return text === 'Not recorded' || hasSensorReading(sensor) ? text : `${text} recorded (measurement unconfirmed)`
 }
 function withUnit(value, unit) {
   const text = evidenceValue(value)

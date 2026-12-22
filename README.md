@@ -342,19 +342,13 @@ Images stored as mobile `file://` paths are available only on the inspector's de
 
 ## Firestore rules
 
-This repository's `firestore.rules` mirrors the Consumer repository's generated controlled cloud-test ruleset and
-preserves the existing Inspector/mobile and Admin Portal collections. `firestore.indexes.json` is the union of the
-Consumer intake indexes and the existing Admin/Inspector indexes. Treat the Consumer repository's rule fragments as
-the source of truth and regenerate there before copying a future revision here.
+**Never deploy Firestore or Storage rules from this repository.** The Consumer
+repository owns the shared rules and indexes for `frish-app2026`. The copies here
+are for reference and tests, and they can be older than the live rules. This
+repository's `firebase.json` publishes Hosting only.
 
-Coordinate rule changes with the Inspector mobile team before deployment. Deploy the rules with:
-
-```powershell
-npx firebase-tools login
-npx firebase-tools deploy --only firestore:rules --project frish-app2026
-```
-
-Only one Firestore ruleset can be active in a Firebase project. Do not deploy separate mobile and web rule files without merging their permissions first.
+Ask the Consumer backend owner for any rules change, and coordinate it with the
+Inspector team.
 
 The current combined rules are for the controlled team-test environment. Consumer
 `PRODUCTION_FIREBASE_APPROVED` remains `false`; do not reinterpret the cloud-test flags as production approval.
@@ -368,7 +362,7 @@ npm run build
 firebase deploy --only hosting
 ```
 
-Hosting deployment does not publish Firestore rules. When the operational rules changed and the mobile team has confirmed the merge, deploy them separately with `firebase deploy --only firestore:rules`.
+Hosting deployment does not publish Firestore rules. Those are deployed from the Consumer repository only.
 
 ## Updating a local copy
 
@@ -422,7 +416,7 @@ Restart `npm run dev` after changing environment variables.
 
 - Confirm that the account has a matching `users/{UID}` document.
 - Confirm that `role`, `accountStatus`, and `marketId` use the expected values.
-- Confirm that the latest merged `firestore.rules` file has been deployed.
+- Ask the Consumer backend owner to confirm the live Firestore rules.
 - Sign out and sign in again after changing a user profile.
 
 ### An Auth user does not appear in management pages

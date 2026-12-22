@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { isLguReportVisible } from '../src/pages/admin/reports/lguReports.js'
+import { hasSensorReading } from '../src/utils/reportRecord.js'
 import {
-  bfarReturnedWork, caseQueue, noteError, permittedReportActions, queueCounts, REPORT_ACTIONS, reportQueue, sortQueue, waitingLabel,
+  bfarReturnedWork, caseQueue, lguQueue, noteError, permittedReportActions, queueCounts, REPORT_ACTIONS, reportQueue, sortQueue, waitingLabel,
 } from '../src/utils/reportWorkflow.js'
 
 const inspectorReport = (status, extra = {}) => ({ id: 'r1', sourceType: 'inspector', status, ...extra })
@@ -66,6 +67,18 @@ test('the LGU does not see reports that BFAR is still reviewing or closed itself
   assert.equal(visible('resolved', { bfarDecision: {} }), false)
   assert.equal(visible('under-review', { lguReturn: {} }), true)
   assert.equal(visible('resolved', { lguAction: 'warning' }), true)
+})
+
+test('the LGU queue separates its own work from BFAR work and finished cases', () => {
+  assert.deepEqual(['forwarded-lgu', 'under-lgu-action', 'under-review', 'resolved'].map((status) => lguQueue({ status })), ['action', 'action', 'waiting', 'done'])
+})
+
+test('filler values from a missing sensor are not treated as a measurement', () => {
+  assert.equal(hasSensorReading({ temperature: 0, humidity: 0, gasResistance: 0, ammonia: 'Low' }), false)
+  assert.equal(hasSensorReading({ ammonia: 'Low' }), false)
+  assert.equal(hasSensorReading({ temperature: '0 °C', humidity: '0%' }), false)
+  assert.equal(hasSensorReading({ temperature: 0, humidity: 71 }), true)
+  assert.equal(hasSensorReading({ temperature: '4.2 °C' }), true)
 })
 
 test('reasons must be useful and within the limit', () => {

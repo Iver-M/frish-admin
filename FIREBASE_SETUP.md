@@ -188,18 +188,15 @@ Keep each Firestore `users/{UID}` profile consistent with the claim role and
 status. During this team-test phase, deactivating an authority account requires
 updating both the Firestore profile and its signed `accountStatus` claim.
 
-## 6. Deploy the merged rules and indexes
+## 6. Firestore rules and indexes
 
-The repository's `firestore.rules` preserves the Inspector team's report and scan
-permissions while adding the controlled Consumer authority boundaries. Coordinate
-with the Consumer and Inspector teams before publishing the one shared ruleset.
+**Never deploy Firestore or Storage rules from this repository.** The Consumer
+repository owns the shared rules and indexes for `frish-app2026`. The copies here
+are for reference and tests, and they can be older than the live rules. This
+repository's `firebase.json` publishes Hosting only.
 
-```powershell
-npx firebase-tools login
-npx firebase-tools deploy --only firestore:rules,firestore:indexes --project frish-app2026
-```
-
-Only one Firestore ruleset can be active for the project. Coordinate changes with the Inspector team before every rules deployment.
+Ask the Consumer backend owner for any rules change, and coordinate it with the
+Inspector team.
 
 ## 7. Test the access matrix
 
@@ -253,7 +250,7 @@ feedback.role: "inspector"
 feedback.status: "pending"
 ```
 
-After updating `firestore.rules`, publish the single merged ruleset before testing live feedback or BFAR/LGU report actions. A local code change does not modify the active Firebase rules automatically.
+If live feedback or BFAR/LGU report actions are refused, ask the Consumer backend owner to check the live rules.
 
 ## 9. Build and update Firebase Hosting
 
