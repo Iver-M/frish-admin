@@ -33,6 +33,14 @@ const REPORT_STATUS_ALIASES = {
   resolved: 'resolved',
 }
 
+// The LGU works on an Inspector report only after BFAR has forwarded it.
+export const LGU_REPORT_STATUSES = ['forwarded-lgu', 'under-lgu-action', 'resolved']
+
+// Every stored spelling of those statuses, for Firestore queries. The FRISH
+// read rule for the LGU has to allow each value listed here.
+export const LGU_STORED_REPORT_STATUSES = Object.keys(REPORT_STATUS_ALIASES)
+  .filter((stored) => LGU_REPORT_STATUSES.includes(REPORT_STATUS_ALIASES[stored]))
+
 export function normalizeReportStatus(status) {
   const key = String(status || 'submitted').trim().toLowerCase()
   return REPORT_STATUS_ALIASES[key] || 'submitted'

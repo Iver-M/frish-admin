@@ -13,19 +13,23 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore'
+import { LGU_STORED_REPORT_STATUSES } from '../utils/reportRecord.js'
 import { db, isFirebaseEnabled } from './firebase.js'
 
 function requireFirebase() { if (!isFirebaseEnabled) throw new Error('Firebase is not configured.') }
 
+// The LGU asks only for reports that BFAR has forwarded. Older mobile reports
+// may have no marketId, so the pages check the market after loading them.
+function marketConstraints(collectionName, user) {
+  if (user.role !== 'market_admin') return []
+  return collectionName === 'reports'
+    ? [where('status', 'in', LGU_STORED_REPORT_STATUSES)]
+    : [where('marketId', '==', user.marketId)]
+}
+
 export async function listMarketRecords(collectionName, user, options = {}) {
   requireFirebase()
-  const constraints = []
-  // Reports from older/mobile builds may not have a top-level marketId yet.
-  // Load them for the LGU and let the report UI filter normalized workflow
-  // statuses so forwarded cases are not silently excluded by Firestore.
-  if (user.role === 'market_admin' && collectionName !== 'reports') {
-    constraints.push(where('marketId', '==', user.marketId))
-  }
+  const constraints = marketConstraints(collectionName, user)
   if (options.orderBy) constraints.push(orderBy(options.orderBy, options.direction || 'desc'))
   const snapshot = await getDocs(query(collection(db, collectionName), ...constraints))
   return snapshot.docs.map((record) => ({ id: record.id, ...record.data() }))
@@ -33,14 +37,8 @@ export async function listMarketRecords(collectionName, user, options = {}) {
 
 export function subscribeMarketRecords(collectionName, user, callback, onError = console.error) {
   requireFirebase()
-  const constraints = []
-  // Keep report subscriptions compatible with nested Inspector submissions
-  // that are forwarded before canonical market fields are written.
-  if (user.role === 'market_admin' && collectionName !== 'reports') {
-    constraints.push(where('marketId', '==', user.marketId))
-  }
   return onSnapshot(
-    query(collection(db, collectionName), ...constraints),
+    query(collection(db, collectionName), ...marketConstraints(collectionName, user)),
     (snapshot) => callback(snapshot.docs.map((record) => ({ id: record.id, ...record.data() }))),
     onError,
   )
