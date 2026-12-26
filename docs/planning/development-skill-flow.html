@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRISH Admin skill map</title>
+<meta name="claude:search" content="A dark skill map for every development branch: stage columns from start to finish, one lane per kind of branch (feature, bug, data, roles and sign-in, shared contract, refactor, UI polish, small fix, docs, spike) with node cards for each Claude Code skill and arrows between them. Filter chips dim skills by pack. Below it, an Anytime band and a greyed-out list of skills to skip. Resembles a pipeline or swimlane diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1318;--ink:#e8edf2;--mute:#8b96a3;--card:#151a21;--line:#3a4552;--plan:#f5b53d;--design:#b18cff;--build:#5aa9ff;--test:#3ddc97;--review:#ff6fae;--ship:#ff8a3d;--red:#ff5a4e}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:22px}h3{font-size:15px;margin:0 0 8px;color:var(--mute)}
+p{max-width:72ch;margin:.3em 0 1em;color:#c3ccd5}
+code{font:500 14px/1.4 "JetBrains Mono",ui-monospace,Consolas,monospace}
+.band{padding:clamp(24px,4vw,48px) max(3vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chips button{font:600 14px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:0 16px;min-height:44px;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips button:focus-visible{outline:2px solid var(--build);outline-offset:2px}
+.canvas{border:1px solid #232b35;border-radius:14px;background-color:#0c1015;background-image:radial-gradient(#1f2731 1px,transparent 1px);background-size:18px 18px;overflow-x:auto}
+.canvas svg{display:block;min-width:1260px;width:100%;height:auto}
+.note{font-size:14px;color:var(--mute);margin:10px 2px 0}
+.dim{opacity:.18;transition:opacity .15s}
+@media(prefers-reduced-motion:reduce){.dim{transition:none}}
+.any{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:22px;border:1px solid #232b35;border-radius:14px;padding:18px;background:#0c1015}
+.grp{display:flex;flex-direction:column;gap:10px}
+.n{background:var(--card);border:1.5px solid var(--c,var(--line));border-radius:9px;padding:8px 11px}
+.n b{font:700 14px "JetBrains Mono",monospace;display:block;overflow-wrap:anywhere}
+.n i{font-style:normal;font-size:12px;color:var(--c,var(--mute))}
+.n span{display:block;font-size:13px;color:var(--mute)}
+.n.off{opacity:.42;border-style:dashed}
+.mp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.mp .n{--c:#ff8a3d}
+.mp .n.no{--c:var(--line)}
+</style>
+</head>
+<body>
+
+<section class="band">
+<div class="wrap">
+<h1>FRISH Admin skill map</h1>
+<p>Every branch starts on the left and ends in the finish column. Pick the lane for your kind of work and follow its cards left to right. Cards marked START are where that lane begins. Dashed cards only run when they apply. Deploying is not on the map: it needs its own request from Jared.</p>
+<div class="chips" id="chips"></div>
+<div class="canvas"><svg id="map" role="img" aria-label="Skill map: start from main, then one lane per branch type through plan, design and build, ending in a shared finish of verify, review and pull request."></svg></div>
+<p class="note">Scroll sideways on a small screen. Type a card's name as a slash command, e.g. <code>/superpowers:brainstorming</code>, then say what you want.</p>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2>Anytime</h2>
+<div class="any" id="any"></div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2>The mattpocock skills</h2>
+<p>Eight of the eleven skills have a place on the map. Three don't, because another skill already does the job or the portal has no need for them.</p>
+<div class="mp" id="mp"></div>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NW=232,NH=60,VG=22;
+const COL={plan:376,design:630,build:884};
+const SX=196,SW=150,FX=1140,FW=272,TOP=96;
+const stages=[[SX,'Start','every branch','var(--mute)'],[COL.plan,'Plan','Stage 1','var(--plan)'],[COL.design,'Design','Stage 2','var(--design)'],[COL.build,'Build','Stage 3','var(--build)'],[FX,'Finish','test · review · ship','var(--test)']];
+// [name, pack, desc, optional?, start?]
+const lanes=[
+{t:'New feature',w:'The portal can\'t do it yet',plan:[['brainstorming','superpowers','settle what it does, for which role',0,1],['writing-plans','superpowers','steps → docs/planning/']],design:[['codebase-design','mattpocock','new modules or interfaces',1],['domain-modeling','mattpocock','case states, roles, statuses',1]],build:[['executing-plans','superpowers','inline; stop after the last task'],['tdd','mattpocock','logic: agree where to test',1],['impeccable','impeccable','new screens, then browser',1],['dataviz','built-in','dashboard charts only',1]]},
+{t:'Bug or error',w:'Broken, crashing or wrong',plan:[['systematic-debugging','superpowers','find the root cause',0,1]],design:[['why','pstack','if the odd code is on purpose',1]],build:[['tdd','pstack','failing test, then fix']]},
+{t:'Data, roles, sign-in',w:'Access, privacy, evidence',badge:'security-audit required',plan:[['brainstorming','superpowers','if who can see data changes',1],['writing-plans','superpowers','collections, fields, roles',0,1]],design:[['domain-modeling','mattpocock','case states, roles, statuses',1]],build:[['tdd','mattpocock','allowed + refused, BFAR and LGU']]},
+{t:'Shared contract',w:'Other apps rely on it',badge:'stop if FRISH changes',plan:[['how','pstack','what the other apps rely on',0,1],['writing-plans','superpowers','which repos change, in order'],['stop check','manual','FRISH or Inspector too? Tell Jared']],design:[['domain-modeling','mattpocock','case states, report statuses',1]],build:[['tdd','mattpocock','accepted + rejected shapes'],['test:contract','manual','npm run, must pass'],['contract:peer:verify','manual','npm run, must match FRISH']]},
+{t:'Refactor',w:'Same behavior, better code',plan:[['how','pstack','map the code today',0,1],['writing-plans','superpowers','small, always-green steps']],design:[['codebase-design','mattpocock','deeper modules, fewer layers']],build:[['tdd','mattpocock','if the code has no tests',1],['executing-plans','superpowers','tests after every step'],['simplify','built-in','cut what was left behind']]},
+{t:'UI polish',w:'Only how a screen looks',plan:[['impeccable critique','impeccable','review the screen',0,1]],design:[],build:[['impeccable polish','impeccable','fix what it found'],['dataviz','built-in','dashboard charts only',1],['browser checks','manual','desktop + narrow, before + after']]},
+{t:'Small fix',w:'One file, obvious cause',badge:'skips code-review',plan:[],design:[],build:[['make the fix','manual','never data, roles or contracts',0,1],['read the diff','manual','nothing else changed']]},
+{t:'Docs only',w:'Markdown files only',badge:'skips code-review',plan:[],design:[],build:[['edit the docs','manual','check commands vs package.json',0,1],['writing-for-agents','mattpocock','for AGENTS.md or skills',1],['git diff --check','manual','catch whitespace errors']]},
+{t:'Spike',w:'Try an idea, maybe toss it',badge:'no PR unless kept',spike:1,plan:[['research','mattpocock','read primary sources',1]],design:[['prototype','mattpocock','throwaway, answers one question',0,1]],build:[['keep it?','manual','yes → restart as New feature']]}
+];
+const finish=[['verification-before-completion','superpowers','npm test, build, browser','var(--test)'],['code-review medium','built-in','one review pass','var(--review)'],['security-audit','cloudflare','if access or data changed','var(--review)',1],['pr','mattpocock','files, checks, skipped, deferred','var(--ship)'],['humanizer','humanizer','plain PR wording','var(--ship)'],['push + gh pr create','manual','ask first, one PR per branch','var(--ship)'],['Jared merges','manual','then delete the branch','var(--ship)']];
+const packs=['all','superpowers','pstack','mattpocock','impeccable','built-in'];
+
+let y=TOP,rowsSvg='',edges='',nodes='';
+const node=(x,y,[name,pack,desc,opt,start],c)=>{
+  nodes+=`<g class="nd" data-pack="${esc(pack)}"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="9" fill="var(--card)" stroke="${c}" stroke-width="1.6" ${opt?'stroke-dasharray="5 4"':''}/>`+
+  `<text x="${x+11}" y="${y+21}" font-family="JetBrains Mono,monospace" font-weight="700" font-size="${name.length>26?11.5:13}" fill="var(--ink)">${esc(name)}</text>`+
+  `<text x="${x+11}" y="${y+37}" font-size="11.5" fill="${c}">${esc(pack)}</text>`+
+  `<text x="${x+11}" y="${y+52}" font-size="11.5" fill="var(--mute)">${esc(desc)}</text>`+
+  (start?`<rect x="${x+NW-46}" y="${y-7}" width="40" height="14" rx="3" fill="${c}"/><text x="${x+NW-26}" y="${y+3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#0c1015">START</text>`:'')+`</g>`;
+};
+const arrow=(x1,y1,x2,y2,dash,col)=>`<path d="M${x1} ${y1}${y1===y2?'':` H${(x1+x2)/2} V${y2}`} H${x2}" fill="none" stroke="${col||'var(--line)'}" stroke-width="1.6" ${dash?'stroke-dasharray="5 4"':''} marker-end="url(#ah)"/>`;
+lanes.forEach((L,i)=>{
+  const len=Math.max(1,L.plan.length,L.design.length,L.build.length);
+  const h=len*(NH+VG)-VG+40;
+  const ny=y+20, cy=ny+NH/2;
+  rowsSvg+=`<text x="16" y="${y+32}" font-family="Inter Tight,sans-serif" font-weight="700" font-size="16" fill="var(--ink)">${esc(L.t)}</text><text x="16" y="${y+51}" font-size="12" fill="var(--mute)">${esc(L.w)}</text>`;
+  if(L.badge) rowsSvg+=`<rect x="16" y="${y+62}" width="${L.badge.length*6.6+16}" height="20" rx="10" fill="none" stroke="var(--red)"/><text x="24" y="${y+76}" font-size="11.5" fill="var(--red)">${esc(L.badge)}</text>`;
+  if(i) rowsSvg+=`<line x1="16" x2="${FX-16}" y1="${y}" y2="${y}" stroke="#1e2630"/>`;
+  let prev=SX+SW;
+  for(const k of ['plan','design','build']){
+    const cells=L[k], c=`var(--${k})`;
+    if(!cells.length) continue;
+    edges+=arrow(prev,cy,COL[k],cy);
+    cells.forEach((n,j)=>{
+      const yy=ny+j*(NH+VG);
+      node(COL[k],yy,n,c);
+      if(j) edges+=`<line x1="${COL[k]+NW/2}" y1="${yy-VG}" x2="${COL[k]+NW/2}" y2="${yy-2}" stroke="var(--line)" stroke-width="1.6" marker-end="url(#ah)"/>`;
+    });
+    prev=COL[k]+NW;
+  }
+  edges+=arrow(prev,cy,FX,cy,L.spike);
+  y+=h;
+});
+const bottom=y;
+// start column
+let start=`<rect x="${SX}" y="${TOP}" width="${SW}" height="${bottom-TOP-8}" rx="12" fill="#11161c" stroke="var(--mute)" stroke-dasharray="2 5"/>`;
+['git switch main','git pull','git switch -c','feature/<name>','','fix/ refactor/ docs/','chore/ — never codex/','','pstack:how if the','code is new to you','','Checkout busy? Leave','it alone and use a','new worktree'].forEach((t,i)=>start+=`<text x="${SX+SW/2}" y="${TOP+34+i*20}" text-anchor="middle" font-size="${i<4?12.5:11.5}" ${i<4?'font-family="JetBrains Mono,monospace" fill="var(--ink)"':'fill="var(--mute)"'}>${esc(t)}</text>`);
+// finish column
+let fin=`<rect x="${FX}" y="${TOP}" width="${FW}" height="${bottom-TOP-8}" rx="12" fill="#11161c" stroke="var(--test)" stroke-opacity=".5"/>`;
+const fx=FX+(FW-NW)/2;
+finish.forEach((f,i)=>{
+  const yy=TOP+22+i*(NH+30);
+  node(fx,yy,[f[0],f[1],f[2],f[4],i==0],f[3]);
+  if(i) edges+=`<line x1="${fx+NW/2}" y1="${yy-30}" x2="${fx+NW/2}" y2="${yy-2}" stroke="var(--line)" stroke-width="1.6" marker-end="url(#ah)"/>`;
+});
+const ly=TOP+22+finish.length*(NH+30)+6;
+fin+=`<path d="M${fx+NW/2} ${ly-36} V${ly+8}" stroke="var(--red)" stroke-width="1.8" fill="none" marker-end="url(#ar)"/>`+
+['changes requested?','receiving-code-review,','then back to your','lane\'s Build step'].map((t,i)=>`<text x="${FX+FW/2}" y="${ly+30+i*17}" text-anchor="middle" font-size="12" fill="var(--red)" ${i==1?'font-family="JetBrains Mono,monospace"':''}>${esc(t)}</text>`).join('');
+// headers
+let head=`<line x1="16" x2="${FX+FW}" y1="70" y2="70" stroke="#2a333e"/>`;
+stages.forEach(([x,t,s,c])=>head+=`<circle cx="${x+7}" cy="34" r="6" fill="none" stroke="${c}" stroke-width="2"/><text x="${x+20}" y="39" font-family="Inter Tight,sans-serif" font-weight="700" font-size="16" fill="${c}">${esc(t)}</text><text x="${x+20}" y="56" font-size="11.5" fill="var(--mute)">${esc(s)}</text>`);
+head+=`<text x="16" y="39" font-family="Inter Tight,sans-serif" font-weight="700" font-size="16" fill="var(--ink)">Branch type</text>`;
+const svg=document.getElementById('map');
+svg.setAttribute('viewBox',`0 0 ${FX+FW+16} ${bottom+10}`);
+svg.innerHTML=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6876"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5a4e"/></marker></defs><g font-family="Inter,system-ui,sans-serif">${head}${rowsSvg}${start}${fin}${edges}${nodes}</g>`;
+
+// filter
+const chips=document.getElementById('chips');
+chips.innerHTML=packs.map(p=>`<button type="button" id="f-${p}" data-p="${p}" aria-pressed="${p==='all'}">${p==='all'?'All packs':esc(p)}</button>`).join('');
+chips.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const p=b.dataset.p;
+  chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  document.querySelectorAll('[data-pack]').forEach(n=>n.classList.toggle('dim',p!=='all'&&n.dataset.pack!==p));
+});
+
+// anytime
+const card=([n,p,d,off],c)=>`<div class="n${off?' off':''}" data-pack="${esc(p)}" style="--c:${c}"><b>${esc(n)}</b><i>${esc(p)}</i><span>${esc(d)}</span></div>`;
+const any=[
+['Understand code','var(--plan)',[['how','pstack','how this part works'],['why','pstack','why it was built this way']]],
+['Before a big change','var(--design)',[['grilling','mattpocock','get your plan questioned']]],
+['Updates and security','var(--build)',[['what-did-i-get-done','pstack','summary for your team'],['security-audit','cloudflare','such as what an LGU admin can read']]],
+['Skip here','var(--line)',[['test-driven-development','superpowers','each lane names its own tdd',1],['subagent-driven-development','superpowers','multi-agent',1],['thermos · arena · swarm','pstack','multi-agent',1],['typescript-best-practices','pstack','no TypeScript here',1],['code-review max/ultra','built-in','many agents',1],['security-audit full audit','cloudflare','50 or more agents',1],['frontend-design · design-taste-frontend','user','for new looks and websites',1],['ship · steward','built-in','watch PRs for days',1]]]
+];
+document.getElementById('any').innerHTML=any.map(([t,c,list])=>`<div class="grp"><h3>${esc(t)}</h3>${list.map(x=>card(x,c)).join('')}</div>`).join('');
+
+// mattpocock
+const mp=[
+['grilling','Anytime: get a plan questioned'],['research','Spike: read primary sources first'],['prototype','Spike: answer one design question'],['tdd','Feature, Data, Contract and Refactor build'],['codebase-design','Feature and Refactor design'],['domain-modeling','Feature, Data and Contract design, e.g. case states'],['writing-for-agents','Docs lane: editing AGENTS.md or skills'],['pr','Finish: writes the PR body'],
+['code-review','Not used: /code-review medium does the one review',1],['diagnosing-bugs','Not used: systematic-debugging is in the Bug lane',1],['wizard','Not used: no setup here needs a guided script',1]
+];
+document.getElementById('mp').innerHTML=mp.map(([n,d,no])=>`<div class="n${no?' no off':''}"><b>${esc(n)}</b><span>${esc(d)}</span></div>`).join('');
+}
+</script>
+</body>
+</html>

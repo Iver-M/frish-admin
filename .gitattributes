@@ -1,0 +1,2 @@
+# contract:peer:verify compares these files byte by byte with the FRISH copies.
+contracts/shared-report-contract/** text eol=lf
