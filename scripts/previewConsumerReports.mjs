@@ -13,17 +13,17 @@ const server = await createServer({ root, configFile: false, envFile: false, plu
     const file = id.replaceAll('\\', '/')
     if (file.endsWith('/src/services/authorityCasesBoundary.js')) return `export * from '${fixture}'`
     if (file.endsWith('/src/context/AuthContext.jsx')) return `export { useAuth } from '${fixture}'`
-    if (file.endsWith('/src/services/firestoreService.js')) return `export { listActiveInspectors } from '${fixture}'`
+    if (file.endsWith('/src/services/firestoreService.js')) return `export { listActiveInspectors, subscribeMarketRecords } from '${fixture}'`
     if (file.endsWith('/src/services/firebase.js')) return 'export const auth = null; export const isAuthorityEmulatorEnabled = false; export const isFirebaseEnabled = false;'
     if (file.endsWith('/src/services/authorityFirebase.js')) return 'export const auth = null; export const isAuthorityEmulatorEnabled = false;'
   },
   configureServer(instance) {
     instance.middlewares.use(async (req, res, next) => {
       if (req.url?.split('?')[0] !== '/' && req.url?.split('?')[0] !== '/reports') return next()
-      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthetic Consumer report review</title></head><body><div id="root"></div><script type="module" src="/scripts/fixtures/consumerAuthorityPreviewEntry.jsx"></script></body></html>`
+      const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Synthetic Consumer report review</title></head><body><div id="root"></div><script type="module" src="/scripts/fixtures/consumerAuthorityPreviewEntry.jsx"></script></body></html>`
       res.setHeader('Content-Type', 'text/html'); res.end(await instance.transformIndexHtml(req.url, html))
     })
   },
 }], server: { host: '127.0.0.1', port: 5176, strictPort: true } })
 await server.listen()
-console.log('Synthetic review only: http://127.0.0.1:5176 (scenario=disabled|error|empty|unauthorized|lost|lgu)')
+console.log('Synthetic review only: http://127.0.0.1:5176 (scenario=disabled|error|empty|unauthorized|lost|lgu|review; add view=consumer-cases for cases)')
