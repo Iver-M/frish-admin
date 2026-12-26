@@ -98,9 +98,18 @@ service cloud.firestore {
           == resource.data.get('marketId', '');
     }
 
-    // User profiles and role management
+    // User profiles and role management. BFAR reads all of them, other accounts
+    // only their own.
     match /users/{userId} {
-      allow read: if signedIn();
+      // The Inspector app checks approval by searching for the signed-in email,
+      // so a verified email also finds its own profile.
+      function isOwnProfile() {
+        return signedIn() && (request.auth.uid == userId
+          || (request.auth.token.email_verified == true
+            && resource.data.email == request.auth.token.email));
+      }
+
+      allow read: if isBfar() || isOwnProfile();
       allow create: if isBfar() || isInspectorSelfProfileCreate(userId);
       allow update: if isBfar()
         || isInspectorSelfProfileUpdate(userId)
