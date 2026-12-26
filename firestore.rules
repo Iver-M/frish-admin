@@ -174,7 +174,8 @@ service cloud.firestore {
 
     // Inspector reports and BFAR-to-LGU workflow
     match /reports/{reportId} {
-      allow read: if isAdmin()
+      allow read: if isBfar()
+        || (isPasigMarketAdmin() && isForwardedReport())
         || (isInspector()
           && resource.data.keys().hasAny(['assignedInspectorId'])
           && resource.data.assignedInspectorId == request.auth.uid)
@@ -214,6 +215,20 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read, create: if isAdmin();
       allow update, delete: if false;
+    }
+
+    // A report the Pasig LGU may read: BFAR has forwarded it, or it is decided.
+    // Callers must check the LGU admin's identity first. The Admin portal queries
+    // these exact values. Firestore refuses that query if one is missing here or
+    // if this check changes the case of the field.
+    function isForwardedReport() {
+      return resource.data.status in [
+        'forwarded-lgu', 'under-lgu-action', 'resolved',
+        'forwarded to lgu', 'forwarded_to_lgu',
+        'escalated to lgu', 'escalated-to-lgu', 'escalated_to_lgu',
+        'under lgu action', 'under_lgu_action',
+        'validated', 'closed'
+      ];
     }
 
     // Pasig LGU acknowledgement or decision on a report BFAR has forwarded.
