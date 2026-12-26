@@ -36,7 +36,10 @@
 - Run `npm test` and `npm run build`. For shared contract changes, also run
   `npm run test:contract` and `npm run contract:peer:verify`, which needs the
   FRISH repository at `../FRISH`.
-- There is no lint script, type check or CI. Do not report one as run.
+- CI (`.github/workflows/ci.yml`) runs `npm test` and `npm run build` on pull
+  requests to `main` and on pushes to `main`. Run them locally first. The peer
+  check is local only, because it needs the private FRISH repository.
+- There is no lint script or type check. Do not report one as run.
 - Known results, including a line-ending false alarm in the peer check, are in
   the guide's "Known check results" section.
 

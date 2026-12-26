@@ -61,7 +61,7 @@ With Firebase enabled, these operational modules use live Firestore data. Vendor
 
 Install the following before running the project:
 
-- [Node.js](https://nodejs.org/) 18 or newer
+- [Node.js](https://nodejs.org/) 24 or newer
 - npm, included with Node.js
 - Git
 - Access to the FRISH Firebase project
