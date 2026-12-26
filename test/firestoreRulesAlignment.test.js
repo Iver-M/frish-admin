@@ -20,10 +20,20 @@ test('merged Firestore rules retain every Inspector and admin collection boundar
   }
 })
 
-test('Inspector self-registration is fixed to the inspector role', () => {
-  assert.match(rules, /function isInspectorSelfProfileCreate/)
-  assert.match(rules, /request\.resource\.data\.role == 'inspector'/)
-  assert.match(rules, /request\.resource\.data\.accountStatus == 'active'/)
+test('only BFAR registers staff profiles', () => {
+  const usersRules = rules.slice(rules.indexOf('match /users/{'), rules.indexOf('match /assessments/{'))
+  assert.match(usersRules, /allow create: if isBfar\(\);/)
+})
+
+test('Inspector scans and reports require an active Inspector account', () => {
+  assert.match(rules, /function ownsInspectorRecord\(data\) \{\s*return isInspector\(\)/)
+  for (const collection of ['scans', 'reports']) {
+    assert.match(
+      rules,
+      new RegExp(`match /${collection}/\\{[^}]*\\} \\{[\\s\\S]*?allow create: if ownsInspectorRecord\\(request\\.resource\\.data\\)`),
+      `${collection} can be created without an active Inspector account`,
+    )
+  }
 })
 
 test('admins can update only their own non-security profile fields', () => {
