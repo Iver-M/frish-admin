@@ -113,10 +113,11 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
-    // Inspector scan ownership; signed-in clients retain read compatibility.
+    // Inspector scans: BFAR reads all of them, an Inspector only their own.
     match /scans/{scanId} {
       allow create: if ownsInspectorRecord(request.resource.data);
-      allow read: if signedIn();
+      allow read: if isBfar()
+        || (isInspector() && resource.data.createdBy.uid == request.auth.uid);
       allow update: if ownsInspectorRecord(resource.data)
         && ownsInspectorRecord(request.resource.data);
       allow delete: if ownsInspectorRecord(resource.data);
@@ -213,7 +214,10 @@ service cloud.firestore {
 
     // Append-only BFAR and LGU audit activity
     match /auditLogs/{logId} {
-      allow read, create: if isAdmin();
+      allow read: if isBfar();
+      // The entry must name the account that saves it.
+      allow create: if isAdmin()
+        && request.resource.data.actorId == request.auth.uid;
       allow update, delete: if false;
     }
 
