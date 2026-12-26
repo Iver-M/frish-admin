@@ -68,6 +68,16 @@ export function normalizeAssessmentEvidence(assessment) {
   const rawImage = assessment.imageUrl || assessment.photoUrl || assessment.image || ''
   const sensor = assessment.sensor && typeof assessment.sensor === 'object' ? assessment.sensor : {}
   const location = assessment.location && typeof assessment.location === 'object' ? assessment.location : {}
+  const savedReadings = {
+    temperature: sensor.temperature ?? assessment.temperature ?? null,
+    humidity: sensor.humidity ?? assessment.humidity ?? null,
+    ammonia: sensor.ammonia ?? assessment.ammonia ?? null,
+    gasResistance: sensor.gasResistance ?? assessment.gasResistance ?? null,
+  }
+  const readings = isMadeUpReadings(savedReadings)
+    ? { temperature: null, humidity: null, ammonia: null, gasResistance: null }
+    : savedReadings
+  const hasReading = Object.values(readings).some((value) => value !== null)
 
   return {
     ...assessment,
@@ -77,14 +87,10 @@ export function normalizeAssessmentEvidence(assessment) {
     freshness: assessment.freshness || assessment.prediction || 'Not recorded',
     confidence: numericValue(assessment.confidence),
     overallStatus: assessment.overallStatus || assessment.decision || 'Not recorded',
-    shelfLife: assessment.shelfLife ?? null,
+    // Older Inspector app versions saved a missing shelf life as 0.
+    shelfLife: assessment.shelfLife === 0 && !hasReading ? null : assessment.shelfLife ?? null,
     storageRecommendation: assessment.storageRecommendation || assessment.storage || 'Not recorded',
-    sensor: {
-      temperature: sensor.temperature ?? assessment.temperature ?? null,
-      humidity: sensor.humidity ?? assessment.humidity ?? null,
-      ammonia: sensor.ammonia ?? assessment.ammonia ?? null,
-      gasResistance: sensor.gasResistance ?? assessment.gasResistance ?? null,
-    },
+    sensor: readings,
     location: {
       latitude: location.latitude ?? assessment.latitude ?? null,
       longitude: location.longitude ?? assessment.longitude ?? null,
@@ -141,6 +147,13 @@ export function reportSourceLabel(report) {
     inspector: 'Inspector',
     'follow-up': 'Follow-up',
   })[normalizeReportSource(report)] || 'Unknown'
+}
+
+// Without a sensor, older Inspector app versions saved exactly these four
+// values. The Inspector app has the same check in readSavedSensor
+// (src/services/assessmentService.ts).
+function isMadeUpReadings({ temperature, humidity, ammonia, gasResistance }) {
+  return temperature === 0 && humidity === 0 && ammonia === 'Low' && gasResistance === 0
 }
 
 function isRemoteEvidenceUrl(value) {
