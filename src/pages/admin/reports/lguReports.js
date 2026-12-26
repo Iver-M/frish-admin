@@ -10,9 +10,13 @@ export const LGU_STATUSES = [
   { value: 'resolved', label: 'Resolved' },
 ]
 
+// Separate from the filter options above: an Inspector report with `under-review`
+// is still with BFAR and has not been forwarded to the LGU.
+const LGU_REPORT_STATUSES = ['forwarded-lgu', 'under-lgu-action', 'resolved']
+
 export function isLguReportVisible(report, user) {
   return report.marketId === user?.marketId
-    && LGU_STATUSES.slice(1).some(({ value }) => value === report.status)
+    && LGU_REPORT_STATUSES.includes(report.status)
 }
 
 export function vendorOrStall(report) {

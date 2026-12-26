@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterLguCases, lguCaseRows, lguExportRow } from '../src/pages/admin/reports/lguReports.js'
+import { filterLguCases, isLguReportVisible, lguCaseRows, lguExportRow } from '../src/pages/admin/reports/lguReports.js'
 
 const market = { role: 'market_admin', marketId: 'pasig' }
 const inspector = {
@@ -33,4 +33,26 @@ test('the LGU queue combines authorized sources, retains legacy reports and excl
   assert.doesNotMatch(JSON.stringify(rows[0]), /private@example\.test|Private narrative/)
   assert.deepEqual(lguExportRow(rows[0]), ['shared-id', 'Handling concern', 'Stall 32', undefined, 'consumer', undefined, 'Forwarded Lgu', 'Not recorded'])
   assert.equal(lguExportRow({ ...rows[0], csvVendor: '=1+1' })[2], "'=1+1")
+})
+
+test('the LGU does not see an Inspector report that BFAR is still reviewing', () => {
+  const underReview = { ...inspector, marketId: 'pasig', status: 'under-review' }
+  assert.deepEqual(lguCaseRows([underReview], [], market), [])
+  assert.equal(isLguReportVisible(underReview, market), false)
+})
+
+test('the LGU sees Inspector reports only from forwarding onward and only for its market', () => {
+  const visible = (status, marketId = 'pasig') => lguCaseRows([{ ...inspector, marketId, status }], [], market).length === 1
+  for (const status of ['submitted', 'under_bfar_review', 'needs-revision', 'assigned', 'in progress', 'unknown']) {
+    assert.equal(visible(status), false, status)
+  }
+  for (const status of ['forwarded-lgu', 'under-lgu-action', 'resolved']) {
+    assert.equal(visible(status), true, status)
+    assert.equal(visible(status, 'other'), false, `${status} in another market`)
+  }
+})
+
+test('a Consumer case with an LGU decision stays visible as sent to BFAR', () => {
+  const rows = lguCaseRows([], [{ ...consumer, status: 'lgu_decided' }], market)
+  assert.deepEqual(filterLguCases(rows, '', 'all', 'under-review').map(({ sourceLabel }) => sourceLabel), ['Consumer case'])
 })
