@@ -196,7 +196,7 @@ function Detail({ concern, backPath, onAccept, onReject, busy, canDecide }) {
         <Fact label="Report ID" value={concern.reportId} />
         <Fact label="Market" value={concern.marketName} />
         <Fact label="Reason" value={label(concern.reason)} />
-        <Fact label="Findings" value={concern.description || 'None provided'} />
+        <Fact label="Consumer description" value={concern.description || 'None provided'} />
         <Fact label="Saved" value={formatConsumerDate(concern.createdAt)} />
         <Fact label="Photo estimate" value="Uncertain estimate" />
       </dl>
