@@ -1,6 +1,6 @@
 import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
 import { getReportCode } from '../../../utils/reportCode.js'
-import { normalizeReportRecord, reportSourceLabel } from '../../../utils/reportRecord.js'
+import { LGU_REPORT_STATUSES, normalizeReportRecord, reportSourceLabel } from '../../../utils/reportRecord.js'
 
 export const LGU_STATUSES = [
   { value: 'all', label: 'All statuses' },
@@ -10,10 +10,8 @@ export const LGU_STATUSES = [
   { value: 'resolved', label: 'Resolved' },
 ]
 
-// Separate from the filter options above: an Inspector report with `under-review`
-// is still with BFAR and has not been forwarded to the LGU.
-const LGU_REPORT_STATUSES = ['forwarded-lgu', 'under-lgu-action', 'resolved']
-
+// Uses its own list, not the filter options above: an Inspector report with
+// `under-review` is still with BFAR and has not been forwarded to the LGU.
 export function isLguReportVisible(report, user) {
   return report.marketId === user?.marketId
     && LGU_REPORT_STATUSES.includes(report.status)

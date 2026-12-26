@@ -61,9 +61,13 @@ export default function ReportDetail() {
       'reports',
       reportId,
       setLiveReport,
-      (firebaseError) => setError(firebaseError.message || 'Unable to load this report.'),
+      (firebaseError) => {
+        // Firestore refuses the LGU a report that BFAR has not forwarded.
+        if (!isBfarAdmin && firebaseError.code === 'permission-denied') setLiveReport(null)
+        else setError(firebaseError.message || 'Unable to load this report.')
+      },
     )
-  }, [isFirebaseEnabled, reportId])
+  }, [isBfarAdmin, isFirebaseEnabled, reportId])
 
   useEffect(() => {
     const creatorUid = liveReport?.createdBy?.uid
