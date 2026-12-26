@@ -59,13 +59,6 @@ service cloud.firestore {
         && data.createdBy.role == 'inspector';
     }
 
-    function isPasigReportUpdate() {
-      // Old mobile reports may receive marketId only when BFAR forwards them.
-      return isPasigMarketAdmin()
-        && resource.data.get('marketId', '') in ['', 'pasig']
-        && request.resource.data.get('marketId', '') == 'pasig';
-    }
-
     // Mobile users may create only their own active Inspector profile.
     function isInspectorSelfProfileCreate(userId) {
       return signedIn()
@@ -192,7 +185,8 @@ service cloud.firestore {
         && request.resource.data.status == 'submitted'
         && request.resource.data.sourceType == 'inspector';
 
-      allow update: if isBfar() || isPasigReportUpdate();
+      allow update: if isBfar()
+        || (isPasigMarketAdmin() && isForwardedReportUpdate());
     }
 
     // Private BFAR conclusions for original reporters
@@ -220,6 +214,68 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read, create: if isAdmin();
       allow update, delete: if false;
+    }
+
+    // Pasig LGU acknowledgement or decision on a report BFAR has forwarded.
+    // Callers must check the LGU admin's identity first.
+    function isForwardedReportUpdate() {
+      // Old mobile reports may receive marketId only when BFAR forwards them.
+      return resource.data.get('marketId', '') in ['', 'pasig']
+        && request.resource.data.get('marketId', '') == 'pasig'
+        // Current values first, then spellings the Admin portal still accepts.
+        && resource.data.get('status', '').trim().lower() in [
+          'forwarded-lgu', 'under-lgu-action',
+          'forwarded to lgu', 'forwarded_to_lgu',
+          'escalated to lgu', 'escalated-to-lgu', 'escalated_to_lgu',
+          'under lgu action', 'under_lgu_action'
+        ]
+        && request.resource.data.status in ['under-lgu-action', 'resolved']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'marketId', 'assignedMarket',
+          'lguAcknowledgedBy', 'lguAcknowledgedAt',
+          'lguAction', 'lguRemarks', 'resolvedBy', 'resolvedAt', 'updatedAt'
+        ])
+        && recordsOwnLguAction('lguAcknowledgedBy', 'under-lgu-action')
+        && recordsOwnLguAction('resolvedBy', 'resolved');
+    }
+
+    // The account saved with an LGU action must be the one signed in. It is
+    // required when the report enters `status` and whenever the field changes.
+    function recordsOwnLguAction(field, status) {
+      return (request.resource.data.status != status
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([field]))
+        || request.resource.data[field].uid == request.auth.uid;
+    }
+
+    // Daily sequence numbers for Inspector scan and report IDs. The Inspector
+    // app reads and increments one YYYYMMDD document inside a transaction.
+    // When two transactions collide, the later one is denied, not retried by the
+    // SDK. Callers must rerun the transaction on permission-denied.
+    function isDailyCounterId(dateKey) {
+      return dateKey.matches('^[0-9]{8}$');
+    }
+
+    function isNextDailyCount() {
+      let data = request.resource.data;
+      let previous = resource == null ? 0 : resource.data.count;
+      return data.keys().hasOnly(['count', 'updatedAt'])
+        && data.count is int
+        && data.count == previous + 1
+        && data.updatedAt == request.time;
+    }
+
+    match /scanCounters/{dateKey} {
+      allow get: if isInspector() && isDailyCounterId(dateKey);
+      allow create, update: if isInspector()
+        && isDailyCounterId(dateKey) && isNextDailyCount();
+      allow list, delete: if false;
+    }
+
+    match /reportCounters/{dateKey} {
+      allow get: if isInspector() && isDailyCounterId(dateKey);
+      allow create, update: if isInspector()
+        && isDailyCounterId(dateKey) && isNextDailyCount();
+      allow list, delete: if false;
     }
 
     // Cloud-only IoT contract; keep the existing dedicated device identity.
@@ -396,12 +452,13 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.schemaVersion in ['1.2', '1.3']
+        && data.schemaVersion in ['1.2', '1.3', '1.4']
         && data.scanId is string
         && data.scanId == scanId
         && data.scanId.size() <= 128
         && data.ownerId == request.auth.uid
-        && data.species in ['galunggong', 'dalagang_bukid']
+        && (data.species in ['galunggong', 'dalagang_bukid']
+          || (data.schemaVersion == '1.4' && data.species == 'unknown'))
         && data.includeGills is bool
         && data.status == 'pending_analysis'
         && data.evidence is map
@@ -418,7 +475,7 @@ service cloud.firestore {
               == 'consumerScans/' + request.auth.uid + '/' + scanId + '/gills')
           || (data.includeGills == false && data.evidence.gills == null)
         )
-        && (data.schemaVersion == '1.3' ? validDurableLocation(data.location, scanId) : validScanLocation(data.location))
+        && (data.schemaVersion in ['1.3', '1.4'] ? validDurableLocation(data.location, scanId) : validScanLocation(data.location))
         && data.createdAt == request.time
         && data.updatedAt == request.time;
     }
@@ -466,7 +523,8 @@ service cloud.firestore {
         && request.resource.data.schemaVersion == '1.1'
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
-        && feedbackText(request.resource.data.feedbackText, 2000)
+        && (request.resource.data.feedbackText == ''
+          || feedbackText(request.resource.data.feedbackText, 2000))
         && feedbackText(request.resource.data.appVersion, 40)
         && feedbackText(request.resource.data.platformVersion, 40)
         && request.resource.data.platform == 'android'
@@ -567,6 +625,27 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // The selected rules bundle fixes the environment. Query callers must
+    // constrain both ownerId and environment; projections are backend-owned.
+    function ownsConsumerReportStatus() {
+      return isAnonymousOwner(resource.data.ownerId)
+        && resource.data.environment ==
+          ('firebase_cloud_test' == 'firebase_cloud_test' ? 'cloud_test' : 'emulator');
+    }
+
+    match /consumerReportStatuses/{reportId} {
+      allow get, list: if ownsConsumerReportStatus();
+      allow create, update, delete: if false;
+    }
+
+    match /consumerReportNotificationDevices/{installationId} {
+      allow read, write: if false;
+    }
+
+    match /consumerReportStatusDeliveries/{deliveryId} {
+      allow read, write: if false;
+    }
+
     function hasActiveClaim(role) {
       return isSignedIn()
         && request.auth.token.role == role
@@ -608,10 +687,29 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Authoritative assignment eligibility is provisioned only by a trusted
+    // backend lifecycle. Mutable staff profiles cannot grant case assignment.
+    match /authorityInspectorAccounts/{inspectorId} {
+      allow read, write: if false;
+    }
+
     match /authorityCaseTransitionRequests/{requestId} {
       // Idempotency receipts contain transition results and actor bindings.
       // They are neither a client-readable status surface nor client-writable.
       allow read, write: if false;
+    }
+
+    // Inspector findings and LGU decisions (case flow contract 1.1.0) hold
+    // staff free text. Only trusted backend transitions write them. BFAR-NCR
+    // reads them to review the case; no other client can.
+    match /authorityInvestigationReports/{recordId} {
+      allow get, list: if isBfarAuthority();
+      allow create, update, delete: if false;
+    }
+
+    match /authorityLguDecisions/{recordId} {
+      allow get, list: if isBfarAuthority();
+      allow create, update, delete: if false;
     }
 
     match /authorityCaseAudit/{eventId} {
@@ -628,8 +726,22 @@ service cloud.firestore {
     match /authorityLguCaseViews/{caseRef} {
       allow get, list: if isLguAuthority()
         && resource.data.marketId == 'pasig'
-        && resource.data.status in ['forwarded_lgu', 'resolved'];
+        && resource.data.status in ['forwarded_lgu', 'lgu_decided', 'closed_lgu_action', 'resolved'];
       allow write: if false;
+    }
+
+    match /authorityInspectorAssignmentSignals/{inspectorId} {
+      function eligible() {
+        let account = get(/databases/$(database)/documents/authorityInspectorAccounts/$(inspectorId)).data;
+        return account.uid == inspectorId && account.schemaVersion == '1.0'
+          && account.firebaseProjectId == 'frish-app2026' && account.environment == 'staging'
+          && account.role == 'inspector' && account.disabled == false && account.accountStatus == 'active'
+          && account.claimVersion == 'frish-cloud-test-v1' && account.policyVersion == 'frish-cloud-test-v1'
+          && account.marketIds.hasAny(['pasig']);
+      }
+      allow get: if hasActiveClaim('inspector') && request.auth.uid == inspectorId && eligible()
+        && (resource == null || (resource.data.keys().hasOnly(['revisedAt']) && resource.data.revisedAt is timestamp));
+      allow list, write: if false;
     }
   }
 }
