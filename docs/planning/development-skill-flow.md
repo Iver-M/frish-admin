@@ -233,10 +233,12 @@ can open it.
 - `npm run dev` with a filled `.env.local` connects to the shared Firebase
   project. Signing in is the user's step. Ask before pressing anything that
   saves, forwards, assigns or closes a record.
-- `scripts/previewConsumerReports.mjs` was written to show Consumer screens with
-  made-up data and no Firebase. On 2026-12-26 its page did not load, because its
-  fixture lacks an export the screens now need. Do not count it as a check until
-  it is repaired.
+- `node scripts/previewConsumerReports.mjs` shows the Consumer screens and the
+  LGU escalated queue at http://127.0.0.1:5176 with made-up data and no
+  Firebase. It prints its scenarios. LGU case details use the emulator layout,
+  not the reduced cloud-test one. When a screen imports something new from a
+  service the script replaces, add it to
+  `scripts/fixtures/consumerAuthorityPreview.js`; no test catches a missing one.
 - If a screen cannot be opened safely, say so in the pull request.
 
 ### Known check results
