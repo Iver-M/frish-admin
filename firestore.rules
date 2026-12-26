@@ -53,35 +53,20 @@ service cloud.firestore {
       return isBfar() || isPasigMarketAdmin();
     }
 
+    // The account must be an active Inspector. The record alone cannot prove it.
     function ownsInspectorRecord(data) {
-      return signedIn()
+      return isInspector()
         && data.createdBy.uid == request.auth.uid
         && data.createdBy.role == 'inspector';
     }
 
-    // Mobile users may create only their own active Inspector profile.
-    function isInspectorSelfProfileCreate(userId) {
-      return signedIn()
-        && request.auth.uid == userId
-        && request.resource.data.role == 'inspector'
-        && request.resource.data.accountStatus == 'active'
-        && request.resource.data.keys().hasOnly([
-          'email', 'displayName', 'name', 'phone', 'role',
-          'accountStatus', 'createdAt', 'updatedAt'
-        ]);
-    }
-
-    // Inspectors may repair missing role/status fields and edit profile details.
+    // Inspectors may edit only their own contact details.
     function isInspectorSelfProfileUpdate(userId) {
-      return signedIn()
+      return isInspector()
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName', 'name', 'phone', 'role', 'accountStatus', 'updatedAt'
-        ])
-        && resource.data.get('role', '') in ['', 'inspector']
-        && request.resource.data.get('role', '') == 'inspector'
-        && resource.data.get('accountStatus', '') in ['', 'active']
-        && request.resource.data.get('accountStatus', '') == 'active';
+          'displayName', 'name', 'phone', 'updatedAt'
+        ]);
     }
 
     // Active admins may edit only their own non-security profile fields.
@@ -99,7 +84,7 @@ service cloud.firestore {
     }
 
     // User profiles and role management. BFAR reads all of them, other accounts
-    // only their own.
+    // only their own. Only BFAR registers staff, sets roles and activates accounts.
     match /users/{userId} {
       // The Inspector app checks approval by searching for the signed-in email,
       // so a verified email also finds its own profile.
@@ -110,7 +95,7 @@ service cloud.firestore {
       }
 
       allow read: if isBfar() || isOwnProfile();
-      allow create: if isBfar() || isInspectorSelfProfileCreate(userId);
+      allow create: if isBfar();
       allow update: if isBfar()
         || isInspectorSelfProfileUpdate(userId)
         || isAdminSelfProfileUpdate(userId);
