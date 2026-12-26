@@ -5,17 +5,6 @@ rules_version = '2';
 // Environment: cloud. See docs/rag/15-firebase-environments.md.
 service firebase.storage {
   match /b/{bucket}/o {
-    // Existing Inspector/Admin evidence paths.
-    function signedIn() {
-      return request.auth != null
-        && request.auth.token.firebase.sign_in_provider != 'anonymous';
-    }
-
-    function isBfar() {
-      return signedIn()
-        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'bfar_admin';
-    }
-
     function isAnonymousOwner(ownerId) {
       return request.auth != null
         && request.auth.uid == ownerId
@@ -57,16 +46,6 @@ service firebase.storage {
         && assetRole in ['eyesAndSkin', 'gills']
         && isApprovedImage()
         && hasApprovedMetadata(ownerId, scanId, assetRole);
-    }
-
-    match /assessments/{assessmentId}/{fileName} {
-      allow read: if signedIn();
-      allow write: if isBfar();
-    }
-
-    match /reports/{reportId}/{fileName} {
-      allow read: if signedIn();
-      allow write: if isBfar();
     }
 
     match /{path=**} {
