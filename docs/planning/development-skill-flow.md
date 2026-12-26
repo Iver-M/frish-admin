@@ -243,18 +243,19 @@ can open it.
 
 ### Known check results
 
-Measured on `main` at `f230c34` on 2026-12-26, except where a row names another
+Measured on `main` at `5dcdd92` on 2026-12-26, except where a row names another
 commit. Update this section when a result changes.
 
 | Check | Result |
 |---|---|
-| `npm test` | 111 of 111 pass |
+| `npm test` | 117 of 117 pass |
 | `npm run test:contract` | 6 of 6 pass |
 | `npm run build` | Passes, with a warning about a chunk over 500 kB |
 | `npm run contract:peer:verify` | Passes for `fixtures.json` and `validator.cjs`. Measured at `9715e44` on 2026-12-26, after FRISH PR 104 merged |
 
-There is no lint script, type check or CI, so the local checks are the only
-ones.
+CI runs `npm test` and `npm run build` on each pull request to `main` and each
+push to `main`. It does not run `contract:peer:verify` or deploy anything. There
+is no lint script or type check.
 
 `contract:peer:verify` compares files byte by byte. Both repositories now keep
 these files with LF line endings through `.gitattributes`. A checkout made
