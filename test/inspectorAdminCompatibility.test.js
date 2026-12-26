@@ -41,6 +41,52 @@ test('admin normalizes the Inspector mobile report document without losing evide
   assert.equal(report.compatibility.legacyMobileSchema, true)
 })
 
+const NOT_MEASURED = { temperature: null, humidity: null, ammonia: null, gasResistance: null }
+const MADE_UP_SENSOR = { temperature: 0, humidity: 0, ammonia: 'Low', gasResistance: 0 }
+
+test('admin treats the readings an old Inspector app made up as not recorded', () => {
+  const saved = { assessment: { overallStatus: 'PASS', shelfLife: 0, sensor: { ...MADE_UP_SENSOR } } }
+  const { assessment } = normalizeReportRecord(saved)
+
+  assert.deepEqual(assessment.sensor, NOT_MEASURED)
+  assert.equal(assessment.shelfLife, null)
+  assert.equal(assessment.overallStatus, 'PASS')
+  assert.deepEqual(saved.assessment.sensor, MADE_UP_SENSOR)
+})
+
+test('admin treats a shelf life of 0 without any reading as not recorded', () => {
+  for (const sensor of [undefined, {}, NOT_MEASURED]) {
+    const { assessment } = normalizeReportRecord({ assessment: { shelfLife: 0, sensor } })
+    assert.equal(assessment.shelfLife, null)
+  }
+})
+
+test('admin keeps a real shelf life beside made-up readings', () => {
+  const { assessment } = normalizeReportRecord({ assessment: { shelfLife: 24, sensor: MADE_UP_SENSOR } })
+
+  assert.deepEqual(assessment.sensor, NOT_MEASURED)
+  assert.equal(assessment.shelfLife, 24)
+})
+
+test('admin keeps real readings, including a real zero', () => {
+  for (const real of [
+    { temperature: 0, humidity: 71, ammonia: 'Low', gasResistance: 18 },
+    { temperature: 0, humidity: 0, ammonia: 'High', gasResistance: 0 },
+    { temperature: 0, humidity: null, ammonia: null, gasResistance: null },
+  ]) {
+    const { assessment } = normalizeReportRecord({ assessment: { shelfLife: 0, sensor: real } })
+    assert.deepEqual(assessment.sensor, real)
+    assert.equal(assessment.shelfLife, 0)
+  }
+})
+
+test('admin keeps readings that the Inspector app saved as missing', () => {
+  const { assessment } = normalizeReportRecord({ assessment: { shelfLife: null, sensor: NOT_MEASURED } })
+
+  assert.deepEqual(assessment.sensor, NOT_MEASURED)
+  assert.equal(assessment.shelfLife, null)
+})
+
 test('admin normalizes Inspector mobile scan records and device-local images safely', () => {
   const scan = normalizeScanRecord({
     id: 'mobile-scan-001',
