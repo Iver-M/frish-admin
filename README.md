@@ -372,14 +372,19 @@ npm install
 
 Run `npm install` again whenever `package.json` or `package-lock.json` changes.
 
-To upload completed changes:
+Changes reach `main` only through a branch and a pull request. Jared reviews and merges. See [`AGENTS.md`](AGENTS.md) for the branch and pull request rules.
+
+To upload completed changes from your branch:
 
 ```powershell
-git add .
+git add <changed files>
 git commit -m "Describe the completed changes"
-git pull --rebase origin main
-git push origin main
+git fetch origin
+git rebase origin/main
+git push -u origin <branch-name>
 ```
+
+Then open a pull request on GitHub.
 
 If Git reports a merge or rebase conflict, resolve the conflict before pushing. Firestore rule conflicts should be reviewed carefully so that mobile and admin permissions are both preserved.
 
