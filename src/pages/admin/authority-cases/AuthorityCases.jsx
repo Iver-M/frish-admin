@@ -111,7 +111,7 @@ function CaseDetail({ record, user, lguView, backPath }) {
         <Fact label="Accepted" value={formatConsumerDate(record.promotedAt)} />
         <Fact label="Last recorded update" value={formatConsumerDate(record.updatedAt)} />
         <Fact label="Record version" value={record.version} />
-        <Fact label="Findings" value={record.description || 'None provided'} />
+        <Fact label="Consumer description" value={record.description || 'None provided'} />
       </dl>
       <p className="intake-privacy">Reporter contacts are protected; LGU and Inspectors do not receive reporter identity, email, or Consumer UID. The case remains linked to a Consumer scan even when evidence is unavailable. This general authority view contains no precise GPS, image data, Storage path, local URI, public URL, or temporary model result.</p>
       </>}
