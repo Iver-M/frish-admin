@@ -243,23 +243,23 @@ can open it.
 
 ### Known check results
 
-Measured on `main` at `f230c34` on 2026-12-26. Update this section when a
-result changes.
+Measured on `main` at `f230c34` on 2026-12-26, except where a row names another
+commit. Update this section when a result changes.
 
 | Check | Result |
 |---|---|
 | `npm test` | 111 of 111 pass |
 | `npm run test:contract` | 6 of 6 pass |
 | `npm run build` | Passes, with a warning about a chunk over 500 kB |
-| `npm run contract:peer:verify` | Can fail on Windows although the contracts match |
+| `npm run contract:peer:verify` | Passes for `fixtures.json` and `validator.cjs`. Measured at `9715e44` on 2026-12-26, after FRISH PR 104 merged |
 
 There is no lint script, type check or CI, so the local checks are the only
 ones.
 
-`contract:peer:verify` compares files byte by byte. This repository now keeps
-its copies with LF line endings, but FRISH does not yet, so Git on Windows may
-check out its copies with CRLF. When the check reports drift, compare the committed
-files:
+`contract:peer:verify` compares files byte by byte. Both repositories now keep
+these files with LF line endings through `.gitattributes`. A checkout made
+before that rule can still hold CRLF copies and report false drift. When the
+check reports drift, compare the committed files:
 
 ```powershell
 git -C ../FRISH fetch origin
@@ -270,6 +270,11 @@ git -C ../FRISH rev-parse origin/main:shared/contracts/shared-report-contract/va
 Repeat for `fixtures.json`. Matching IDs mean only the line endings differ:
 record both results in the pull request. Different IDs mean real drift: stop
 and tell Jared.
+
+When only the line endings differ, fix the checkout that has CRLF. Confirm with
+`git status` that the two files have no local edits, then delete them and
+restore them with `git restore`. A plain `git checkout --` skips files that Git
+sees as unchanged, so delete them first.
 
 ## Test-driven development
 
