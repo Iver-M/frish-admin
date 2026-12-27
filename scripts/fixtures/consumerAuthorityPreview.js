@@ -17,8 +17,15 @@ async function check() {
   if (scenario === 'error') throw Object.assign(new Error(), { code: 'unavailable' })
   if (scenario === 'unauthorized') throw Object.assign(new Error(), { code: 'permission-denied' })
 }
-export async function listPendingConsumerConcerns() { await check(); return { concerns: scenario === 'empty' ? [] : [concern], nextPageToken: null } }
-export async function getPendingConsumerConcern() { await check(); return { concern } }
+// 'flaky': the first list load works and every refresh after it fails.
+let listCalls = 0
+export async function listPendingConsumerConcerns() {
+  await check()
+  if (scenario === 'flaky' && listCalls++ > 0) throw Object.assign(new Error(), { code: 'unavailable' })
+  return { concerns: scenario === 'empty' ? [] : [concern], nextPageToken: null }
+}
+// 'decided': the service reports a decision other than a rejection.
+export async function getPendingConsumerConcern() { await check(); return { concern: scenario === 'decided' ? { ...concern, decision: 'promoted' } : concern } }
 export async function promoteConsumerConcern() { await check(); return { caseId: record.caseId, status: record.status, alreadyPromoted: false } }
 export async function rejectConsumerConcern() { await check(); return { reportId: concern.reportId, decision: 'rejected' } }
 export function subscribeAuthorityCase(_id, onData, onError) {

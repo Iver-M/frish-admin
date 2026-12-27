@@ -104,10 +104,7 @@ export default function AuthorityEvidenceViewer({ record, user, client = authori
   return (
     <section className="authority-evidence" aria-labelledby="authority-evidence-title">
       <div className="authority-evidence__header">
-        <div>
-          <p className="workspace-kicker">AUTHORIZED CASE REVIEW</p>
-          <h3 id="authority-evidence-title">Submitted scan evidence</h3>
-        </div>
+        <h3 id="authority-evidence-title">Submitted scan evidence</h3>
         <span>Emulator only</span>
       </div>
       <p className="authority-evidence__policy">
@@ -126,7 +123,8 @@ export default function AuthorityEvidenceViewer({ record, user, client = authori
         onClose={closeViewer}
         title={`${EVIDENCE_LABELS[evidenceType] || 'Scan'} evidence`}
         size="lg"
-        footer={<><button className="btn btn-outline" disabled={loading} onClick={() => openEvidence('eyesAndSkin')}>Show eyes and skin</button><button className="btn btn-outline" disabled={loading} onClick={() => openEvidence('gills')}>Show gills</button><button className="btn btn-outline" onClick={closeViewer}>Close viewer</button></>}
+        className="authority-evidence-modal"
+        footer={<><div className="authority-evidence__switch" role="group" aria-label="Evidence photo"><button type="button" className="btn btn-outline" aria-pressed={evidenceType === 'eyesAndSkin'} disabled={loading} onClick={() => openEvidence('eyesAndSkin')}>Show eyes and skin</button><button type="button" className="btn btn-outline" aria-pressed={evidenceType === 'gills'} disabled={loading} onClick={() => openEvidence('gills')}>Show gills</button></div><button type="button" className="btn btn-outline" onClick={closeViewer}>Close viewer</button></>}
       >
         <div className="authority-evidence__viewer" aria-live="polite">
           {loading && <p role="status">Retrieving authorized evidence…</p>}

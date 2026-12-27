@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { transformWithEsbuild } from 'vite'
 import * as transitions from '../src/services/authorityTransitionClient.js'
 import * as policy from '../src/services/consumerAuthorityPolicy.js'
+import * as display from '../src/pages/admin/consumer-intake/consumerDisplay.js'
 
 const source = await readFile(new URL('../src/pages/admin/authority-cases/AuthorityCaseActions.jsx', import.meta.url), 'utf8')
 const { code } = await transformWithEsbuild(source, 'AuthorityCaseActions.jsx', { format: 'cjs', jsx: 'automatic' })
@@ -31,6 +32,7 @@ function mount(storage, send) {
     '../../../context/AuthContext.jsx': { useAuth: () => ({}) },
     '../../../services/authorityCasesBoundary.js': { AUTHORITY_CASES_RUNTIME_MODE: 'cloud_test', transitionAuthorityCase: send, authorityErrorMessage: e => e.code },
     '../../../services/consumerAuthorityPolicy.js': policy, '../../../services/authorityTransitionClient.js': transitions,
+    '../consumer-intake/consumerDisplay.js': display,
   }
   const module = { exports: {} }
   new Function('module', 'exports', 'require', 'window', code)(module, module.exports, id => modules[id] || {}, { sessionStorage: storage })

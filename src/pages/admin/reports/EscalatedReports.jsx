@@ -7,6 +7,7 @@ import { getReports } from '../../../data/reports.js'
 import { AUTHORITY_CASES_RUNTIME_ENABLED, AUTHORITY_RUNTIME_MESSAGE, isAuthorityCaseRefForUser } from '../../../services/authorityCasesBoundary.js'
 import { subscribeMarketRecords } from '../../../services/firestoreService.js'
 import AuthorityCases, { useAuthorityCaseRecords } from '../authority-cases/AuthorityCases.jsx'
+import { Notice, ServiceAlert } from '../consumer-intake/ConsumerNotices.jsx'
 import { downloadReportsCsv, filterLguCases, LGU_STATUSES, lguCaseRows, lguExportRow } from './lguReports.js'
 import ReportQueue from './ReportQueue.jsx'
 import { distinctDescription, groupQueue, lguQueueGroup } from './queueGroups.js'
@@ -33,7 +34,7 @@ function EscalatedQueue({ defaultSource }) {
   const defaults = useMemo(() => ({ search: '', source: defaultSource, status: 'all' }), [defaultSource])
   const [filters, setFilter, clearFilters] = useFilterParams(defaults)
   const { search: query, source, status } = filters
-  const { records, loadState, error, reload } = useAuthorityCaseRecords({ user, enabled: true })
+  const { records, loadState, error, failure, reload } = useAuthorityCaseRecords({ user, enabled: true })
 
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined
@@ -91,10 +92,10 @@ function EscalatedQueue({ defaultSource }) {
 
     {source !== 'consumer' && reportError && <p className="reports-error" role="alert">{reportError}</p>}
     {source !== 'inspector' && !AUTHORITY_CASES_RUNTIME_ENABLED && (
-      <div className="intake-disclosure" role="status"><strong>Consumer Cases are disabled.</strong><span>{AUTHORITY_RUNTIME_MESSAGE}</span></div>
+      <Notice title="Consumer Cases are disabled.">{AUTHORITY_RUNTIME_MESSAGE}</Notice>
     )}
-    {source !== 'inspector' && error && (
-      <div className="intake-alert" role="alert">Consumer cases: {error} <button onClick={reload}>Retry</button></div>
+    {source !== 'inspector' && failure && (
+      <ServiceAlert failure={{ ...failure, message: `Consumer cases: ${failure.message}` }} onRetry={reload} />
     )}
 
     <ReportQueue

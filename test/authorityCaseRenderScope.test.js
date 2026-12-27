@@ -29,6 +29,8 @@ const dependencies = `data:text/javascript,${encodeURIComponent(`
   export const isLguCaseRef = caseId => caseId === '409e4cc1-396b-4f3a-bffa-247aa1e4a956'
   export const isAuthorityCaseRefForUser = isLguCaseRef
   export const Link = 'a', Outlet = 'test-route', Navigate = 'test-redirect'
+  export const groupQueue = null, caseQueueGroup = null, caseRow = null, consumerStatus = null, plainFailure = null, spansMarkets = null
+  export const AboutData = 'a', BackLink = 'a', ConcernSummary = 'a', DetailSkeleton = 'a', Notice = 'a', ServiceAlert = 'a'
   export default 'test-component'
 `)}`
 
