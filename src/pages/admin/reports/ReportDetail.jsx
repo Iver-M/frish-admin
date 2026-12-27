@@ -860,7 +860,8 @@ function titleOf(report) { return report.title || report.issue || 'Inspection re
 function marketOf(report) { return report.assignedMarket || report.location || 'Pasig Public Market' }
 function canonicalReportFields(report) {
   return {
-    reportCode: getReportCode(report),
+    // Audit entries may already show the saved number, so later saves keep it.
+    reportCode: report.reportCode || getReportCode(report),
     title: titleOf(report),
     vendorName: report.vendorName || report.vendor?.vendorName || 'Vendor not recorded',
     assignedMarket: 'Pasig Public Market',

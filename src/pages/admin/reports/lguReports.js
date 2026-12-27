@@ -41,7 +41,7 @@ export function lguCaseRows(reports, consumerCases, user) {
     status: report.status,
     updatedAt: report.updatedAt,
     submittedAt: report.createdAt,
-    searchFields: [report.id, report.vendorName, report.stallNumber, report.assignedInspectorName, report.assessment?.fishType],
+    searchFields: [report.id, report.reportCode, report.vendorName, report.stallNumber, report.assignedInspectorName, report.assessment?.fishType],
     csvVendor: report.vendorName,
     csvSource: report.sourceType,
     csvInspector: report.assignedInspectorName,
