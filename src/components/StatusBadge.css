@@ -19,23 +19,27 @@
   background: currentColor;
 }
 
+.status-badge--success .status-badge__dot { background: var(--color-success); }
+.status-badge--warning .status-badge__dot { background: var(--color-warning); }
+.status-badge--danger .status-badge__dot { background: var(--color-danger); }
+
 .status-badge--success {
   background: var(--color-success-bg);
-  color: var(--color-success);
+  color: var(--color-success-text);
 }
 .status-badge--warning {
   background: var(--color-warning-bg);
-  color: var(--color-warning);
+  color: var(--color-warning-text);
 }
 .status-badge--danger {
   background: var(--color-danger-bg);
-  color: var(--color-danger);
+  color: var(--color-danger-text);
 }
 .status-badge--info {
   background: var(--color-info-bg);
-  color: var(--color-info);
+  color: var(--color-info-text);
 }
 .status-badge--neutral {
   background: var(--color-neutral-bg);
-  color: var(--color-neutral);
+  color: var(--color-neutral-text);
 }

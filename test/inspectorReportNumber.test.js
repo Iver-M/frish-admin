@@ -68,6 +68,9 @@ const fakes = `data:text/javascript,${encodeURIComponent(`
   export const useState = initial => [typeof initial === 'function' ? initial() : initial, () => {}]
   export const useEffect = () => {}
   export const useMemo = build => build()
+  export const useRef = initial => ({ current: initial })
+  export const useLayoutEffect = () => {}
+  export const useFilterParams = defaults => [{ ...defaults, search: state.search }, () => {}, () => {}]
   export const useNavigate = () => () => {}
   export const useParams = () => ({ reportId: state.reports[0].id })
   export const useSearchParams = () => [new URLSearchParams({ search: state.search })]
@@ -81,7 +84,7 @@ async function loadPage(name) {
   const { code } = await transformWithEsbuild(await readFile(target, 'utf8'), target.pathname, { jsx: 'automatic' })
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      const real = /jsx-runtime$|react-icons|\/utils\/|lguReports\.js$/.test(specifier)
+      const real = /jsx-runtime$|react-icons|\/utils\/|lguReports\.js$|queueGroups\.js$/.test(specifier)
       if (context.parentURL === target.href && !real) return { url: fakes, shortCircuit: true }
       return nextResolve(specifier, context)
     },
@@ -149,7 +152,7 @@ test('BFAR search finds a handled report by its phone number and its old number'
   const Reports = await loadPage('Reports.jsx')
   const found = (search) => {
     Object.assign(state, { user: bfar, search, reports: [handledReport, { id: 'ab', sourceType: 'inspector' }] })
-    return elementsOf(Reports()).find(({ props }) => props.reports).props.reports.map(({ id }) => id)
+    return elementsOf(Reports()).find(({ props }) => props.groups).props.groups.flatMap(({ items }) => items.map(({ key }) => key))
   }
   assert.deepEqual(found(PHONE_NUMBER), [PHONE_NUMBER])
   assert.deepEqual(found(OLD_NUMBER), [PHONE_NUMBER])

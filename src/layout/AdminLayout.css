@@ -45,6 +45,8 @@
 .bfar-welcome-banner p { font-size: 14px; line-height: 1.5; margin: 4px 0 0; opacity: .9; }
 .bfar-welcome-banner__action { align-self: center; }
 .bfar-welcome-banner__action .btn { background: #fff; border-color: #fff; color: #07537c; }.bfar-welcome-banner__action .btn:hover { background: #eaf4fb; border-color: #eaf4fb; color: #033d60; }
+.bfar-welcome-banner__action .btn:focus-visible { outline-color: #fff; }
+.bfar-welcome-banner__action .btn:disabled { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .32); box-shadow: none; color: #d6e4f5; opacity: 1; transform: none; }
 
 /* For BFAR, the shared banner is the page header. Preserve action buttons
    that sit alongside headings, while removing duplicate title copy below. */
@@ -57,7 +59,8 @@
 
 @media (max-width: 640px) {
   .admin-layout__content { padding-inline: 16px; }
-  .bfar-welcome-banner { margin: 18px auto 0; min-height: 0; padding: 18px; width: calc(100% - 32px); }
+  .bfar-welcome-banner { flex-direction: column; margin: 18px auto 0; min-height: 0; padding: 18px; width: calc(100% - 32px); }
+  .bfar-welcome-banner__action { align-self: stretch; }
 }
 .admin-layout__loading {
   display: grid;

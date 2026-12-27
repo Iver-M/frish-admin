@@ -31,7 +31,7 @@ test('the LGU queue combines authorized sources, retains legacy reports and excl
   assert.deepEqual(filterLguCases(rows, 'fish quality', 'consumer', 'all'), [rows[0]])
   assert.deepEqual(filterLguCases(rows, '', 'inspector', 'resolved'), [])
   assert.doesNotMatch(JSON.stringify(rows[0]), /private@example\.test|Private narrative/)
-  assert.deepEqual(lguExportRow(rows[0]), ['shared-id', 'Handling concern', 'Stall 32', undefined, 'consumer', undefined, 'Forwarded Lgu', 'Not recorded'])
+  assert.deepEqual(lguExportRow(rows[0]), ['shared-id', 'Handling concern', 'Stall 32', undefined, 'consumer', undefined, 'Forwarded to LGU', 'Not recorded'])
   assert.equal(lguExportRow({ ...rows[0], csvVendor: '=1+1' })[2], "'=1+1")
 })
 

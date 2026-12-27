@@ -17,6 +17,12 @@
   --color-info-bg: #e5f2fa;
   --color-neutral: #6B7A8D;
   --color-neutral-bg: #EEF2F6;
+  /* Darker status text for use on the tinted backgrounds above (WCAG AA). */
+  --color-success-text: #1E6E40;
+  --color-warning-text: #8A5A00;
+  --color-danger-text: #B0352B;
+  --color-info-text: #044470;
+  --color-neutral-text: #4A5768;
 
   /* Text */
   --text-primary: #1E2A3A;
