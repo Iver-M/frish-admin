@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import StatusBadge from '../../../components/StatusBadge.jsx'
 import { authorityErrorMessage, getCaseReviewRecords } from '../../../services/authorityCasesBoundary.js'
 import { formatConsumerDate, LGU_ACTIONS, RECOMMENDED_ACTIONS, VIOLATION_CATEGORIES } from '../../../services/consumerAuthorityPolicy.js'
 
@@ -24,31 +25,35 @@ export default function CaseReviewRecords({ record, user }) {
   if (!visible) return null
   const { loading, records, error } = state
   return <section className="case-review-records" aria-label="Case review records" aria-busy={loading}>
-    <h3>Investigation findings</h3>
-    {loading && <p role="status">Loading the recorded findings…</p>}
-    {error && <p role="alert">{error}</p>}
-    {records && (records.findings ? <Findings findings={records.findings} /> : <p>No findings are recorded for this case yet.</p>)}
-    {records?.decision && <>
+    <div className="case-review-records__block">
+      <h3>Investigation findings</h3>
+      {loading && <p className="case-review-records__state" role="status">Loading the recorded findings…</p>}
+      {error && <p role="alert" className="consumer-inline-error">{error}</p>}
+      {records && (records.findings ? <Findings findings={records.findings} /> : <p className="case-review-records__state">No findings are recorded for this case yet.</p>)}
+    </div>
+    {records?.decision && <div className="case-review-records__block">
       <h3>LGU decision</h3>
-      <dl>
+      <dl className="consumer-facts">
         <Fact label="Action taken" value={LGU_ACTIONS[records.decision.action] || 'Not recorded'} />
-        <Fact label="Remarks" value={records.decision.remarks} />
         <Fact label="Recorded" value={formatConsumerDate(records.decision.createdAt)} />
+        <Fact label="Remarks" value={records.decision.remarks} wide />
       </dl>
-      <p className="intake-privacy">LGU remarks are for BFAR-NCR only and are never shown to the reporter.</p>
-    </>}
+      <p className="case-review-records__note">LGU remarks are for BFAR-NCR only and are never shown to the reporter.</p>
+    </div>}
   </section>
 }
 
 function Findings({ findings }) {
   const categories = findings.violationCategories?.map(item => VIOLATION_CATEGORIES[item] || item).join(', ')
-  return <dl>
-    <Fact label="Inspected" value={formatConsumerDate(findings.inspectedAt)} />
-    <Fact label="Violation observed" value={findings.violationObserved ? 'Yes' : 'No'} />
-    {findings.violationObserved && <Fact label="Violation categories" value={categories} />}
+  return <dl className="consumer-facts">
+    <Fact label="Violation observed" value={findings.violationObserved
+      ? <StatusBadge status="violation" label="Yes" tone="danger" />
+      : <StatusBadge status="no-violation" label="No" tone="success" />} />
     <Fact label="Inspector recommendation" value={RECOMMENDED_ACTIONS[findings.recommendedAction] || 'Not recorded'} />
-    <Fact label="Inspector notes" value={findings.notes || 'None provided'} />
+    <Fact label="Inspected" value={formatConsumerDate(findings.inspectedAt)} />
+    {findings.violationObserved && <Fact label="Violation categories" value={categories} wide />}
+    <Fact label="Inspector notes" value={findings.notes || 'None provided'} wide />
   </dl>
 }
 
-function Fact({ label, value }) { return <div><dt>{label}</dt><dd>{value}</dd></div> }
+function Fact({ label, value, wide = false }) { return <div className={wide ? 'consumer-facts__wide' : undefined}><dt>{label}</dt><dd>{value}</dd></div> }

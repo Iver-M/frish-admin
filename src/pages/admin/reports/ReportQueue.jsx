@@ -6,7 +6,7 @@ import StatusBadge from '../../../components/StatusBadge.jsx'
 const STAGGER_LIMIT = 8
 
 /** Grouped review queue shared by the BFAR and LGU report pages. */
-export default function ReportQueue({ title, count, noun, tag, loadingText, loading, groups, emptyText, onClear }) {
+export default function ReportQueue({ title, count, noun, tag, action, loadingText, loading, groups, emptyText, onClear }) {
   // Rows fade in when they mount. Only the first batch is staggered, so later
   // filter changes and live arrivals stay quick.
   const entered = useRef(false)
@@ -22,9 +22,11 @@ export default function ReportQueue({ title, count, noun, tag, loadingText, load
         <h2 id="report-queue-title">{title}</h2>
         {tag}
         <p className="report-queue__count" aria-live="polite">
-          <span key={count} className="report-queue__count-value">{count}</span> {count === 1 ? noun : `${noun}s`}
-          {loadingText && <span className="report-queue__loading"> · {loadingText}</span>}
+          {/* A count of 0 while the first load runs would read as an empty queue. */}
+          {loading && !count ? null : <><span key={count} className="report-queue__count-value">{count}</span> {count === 1 ? noun : `${noun}s`}</>}
+          {loadingText && <span className="report-queue__loading">{loading && !count ? '' : ' · '}{loadingText}</span>}
         </p>
+        {action}
       </header>
 
       {groups.map((group) => (
@@ -70,7 +72,7 @@ function QueueRow({ row, primary, style }) {
     <li className="queue-row" style={style}>
       <div className="queue-row__main">
         <div className="queue-row__line">
-          <span className="queue-row__code">{row.code}</span>
+          {row.code && <span className="queue-row__code">{row.code}</span>}
           {row.chip && <span className="queue-row__chip">{row.chip}</span>}
           <h4 className="queue-row__title">{row.title}</h4>
         </div>
@@ -87,11 +89,11 @@ function QueueRow({ row, primary, style }) {
         )}
         {row.description && <p className="queue-row__description">{row.description}</p>}
       </div>
-      <StatusBadge status={row.status} label={row.statusLabel} />
+      {row.status && <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} />}
       <Link
         className={`btn btn-sm queue-row__action ${primary ? 'btn-primary' : 'btn-outline'}`}
         to={row.path}
-        aria-label={`${row.action}: ${row.code}`}
+        aria-label={`${row.action}: ${row.code || row.title}`}
       >
         {row.action}
       </Link>

@@ -3,11 +3,12 @@ import StatusBadge from '../../../components/StatusBadge.jsx'
 import { caseReason } from '../reports/lguReports.js'
 import '../consumer-intake/ConsumerIntake.css'
 
-export default function LguCaseInformation({ source, title, status, reference, market, vendor, reason, updatedAt, consumerCase }) {
+// `statusKey` picks the badge colour; without it the label is used as the key.
+export default function LguCaseInformation({ source, title, status, statusKey, tone, reference, market, vendor, reason, updatedAt, consumerCase }) {
   return <>
     <header>
       <div><h2>{title}</h2><p className="workspace-kicker">{source}</p></div>
-      <StatusBadge status={status.toLowerCase()} label={status} />
+      <StatusBadge status={statusKey || status.toLowerCase()} label={status} tone={tone} />
     </header>
     <dl>
       <Fact label="Case reference" value={reference} />

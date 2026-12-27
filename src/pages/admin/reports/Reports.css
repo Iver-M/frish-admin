@@ -218,6 +218,7 @@
   padding: 40px 20px;
   text-align: center;
 }
+.report-queue__empty p { text-wrap: pretty; }
 
 @keyframes queue-row-in {
   from { opacity: 0; transform: translateY(6px); }
