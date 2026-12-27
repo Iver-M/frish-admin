@@ -39,6 +39,9 @@ export async function getCaseReviewRecords() {
   }
 }
 export function subscribeMarketRecords(_collection, _user, onData) { onData([]); return () => {} }
+export function subscribeInspectorProfiles(onData) { onData([]); return () => {} }
+export const isLguCaseRef = () => false
+export function usesLguCaseView() { return false }
 export async function listActiveInspectors() { return [{ id: 'synthetic-inspector', name: 'Synthetic inspector', accountStatus: 'active' }] }
 const receipts = new Map()
 let loseResponse = scenario === 'lost'

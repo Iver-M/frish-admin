@@ -1,4 +1,5 @@
 import { formatConsumerDate } from '../../../services/consumerAuthorityPolicy.js'
+import { statusLabel } from '../../../components/statusMeta.js'
 import { getReportCode } from '../../../utils/reportCode.js'
 import { LGU_REPORT_STATUSES, normalizeReportRecord, reportSourceLabel } from '../../../utils/reportRecord.js'
 
@@ -31,7 +32,7 @@ export function lguCaseRows(reports, consumerCases, user) {
   const reportRows = reports.map(normalizeReportRecord).filter(report => isLguReportVisible(report, user)).map(report => ({
     key: `report:${report.id}`,
     type: 'inspector',
-    sourceLabel: report.sourceType === 'consumer' ? 'Legacy Consumer report' : `${reportSourceLabel(report)} report`,
+    sourceLabel: report.sourceType === 'consumer' ? 'Consumer report (older format)' : `${reportSourceLabel(report)} report`,
     reference: getReportCode(report),
     title: report.title,
     market: report.assignedMarket,
@@ -96,11 +97,9 @@ export function timestampValue(value) {
   return value?.toMillis?.() || (typeof value === 'string' ? Date.parse(value) || 0 : 0)
 }
 
-export function statusLabel(status) {
-  return status.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
 export const REPORT_EXPORT_HEADERS = ['Report code', 'Title', 'Vendor', 'Market', 'Source', 'Inspector', 'Status', 'Submitted']
+
+export { statusLabel }
 
 export function downloadReportsCsv(rows) {
   const contents = [REPORT_EXPORT_HEADERS, ...rows]

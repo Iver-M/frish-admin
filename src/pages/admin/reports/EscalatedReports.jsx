@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { FiDownload, FiRotateCcw } from 'react-icons/fi'
 import SearchBar from '../../../components/SearchBar.jsx'
-import StatusBadge from '../../../components/StatusBadge.jsx'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import { getReports } from '../../../data/reports.js'
 import { AUTHORITY_CASES_RUNTIME_ENABLED, AUTHORITY_RUNTIME_MESSAGE, isAuthorityCaseRefForUser } from '../../../services/authorityCasesBoundary.js'
 import { subscribeMarketRecords } from '../../../services/firestoreService.js'
 import AuthorityCases, { useAuthorityCaseRecords } from '../authority-cases/AuthorityCases.jsx'
 import { downloadReportsCsv, filterLguCases, LGU_STATUSES, lguCaseRows, lguExportRow } from './lguReports.js'
+import ReportQueue from './ReportQueue.jsx'
+import { distinctDescription, groupQueue, lguQueueGroup } from './queueGroups.js'
+import { useFilterParams } from './useFilterParams.js'
 
 export default function EscalatedReports() {
   const [params] = useSearchParams()
@@ -18,22 +20,21 @@ export default function EscalatedReports() {
     <div className="page reports-page market-workspace reports-page--market">
       {caseId
         ? <AuthorityCases embedded selectedCaseId={caseId} />
-        : <EscalatedQueue key={view} requestedSearch={params.get('search') || ''} requestedSource={view === 'consumer-cases' ? 'consumer' : view === 'inspector' ? 'inspector' : 'all'} />}
+        : <EscalatedQueue defaultSource={view === 'consumer-cases' ? 'consumer' : view === 'inspector' ? 'inspector' : 'all'} />}
     </div>
   )
 }
 
-function EscalatedQueue({ requestedSearch, requestedSource }) {
+function EscalatedQueue({ defaultSource }) {
   const { user, isFirebaseEnabled } = useAuth()
   const [reports, setReports] = useState(() => isFirebaseEnabled ? [] : getReports())
   const [reportError, setReportError] = useState('')
   const [reportsLoading, setReportsLoading] = useState(isFirebaseEnabled)
-  const [query, setQuery] = useState(requestedSearch)
-  const [source, setSource] = useState(requestedSource)
-  const [status, setStatus] = useState('all')
+  const defaults = useMemo(() => ({ search: '', source: defaultSource, status: 'all' }), [defaultSource])
+  const [filters, setFilter, clearFilters] = useFilterParams(defaults)
+  const { search: query, source, status } = filters
   const { records, loadState, error, reload } = useAuthorityCaseRecords({ user, enabled: true })
 
-  useEffect(() => setQuery(requestedSearch), [requestedSearch])
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined
     return subscribeMarketRecords('reports', user, (next) => {
@@ -53,30 +54,36 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
   const rows = filterLguCases(lguCaseRows(reports, consumerCases, user), query, source, status)
   const waiting = source !== 'inspector' && AUTHORITY_CASES_RUNTIME_ENABLED && !error && loadState !== 'ready'
   const inspectorLoading = source !== 'consumer' && reportsLoading
+  const loadingText = waiting
+    ? (loadState === 'waiting' ? 'waiting for a connection to confirm Consumer cases' : 'loading Consumer cases…')
+    : inspectorLoading ? 'loading Inspector reports…' : ''
+  const hasFilters = Boolean(query || source !== defaultSource || status !== 'all')
 
   return <>
     <div className="page-header-row reports-page__header">
       <div>
-        <h2>Escalated Reports</h2>
-        <p className="page-header-row__subtitle">Review Inspector reports and Consumer cases forwarded to your market.</p>
+        <h1>Escalated Reports</h1>
+        <p className="page-header-row__subtitle">Inspector reports and Consumer cases forwarded to your market.</p>
       </div>
       <div className="reports-page__header-actions">
-        <button className="btn btn-outline btn-sm" disabled={!rows.length} onClick={() => downloadReportsCsv(rows.map(lguExportRow))}><FiDownload size={14} /> Export cases</button>
+        <button className="btn btn-outline" disabled={!rows.length} title={rows.length ? undefined : 'No cases to export'} onClick={() => downloadReportsCsv(rows.map(lguExportRow))}>
+          <FiDownload size={15} /> Export {rows.length} as CSV
+        </button>
       </div>
     </div>
 
     <div className="toolbar workspace-toolbar reports-page__toolbar">
-      <SearchBar value={query} onChange={setQuery} placeholder="Search escalated cases…" />
-      <select className="select-input" value={source} onChange={event => setSource(event.target.value)} aria-label="Filter by case source">
+      <SearchBar value={query} onChange={value => setFilter('search', value)} placeholder="Search code, vendor, reason…" ariaLabel="Search escalated reports" />
+      <select className="select-input" value={source} onChange={event => setFilter('source', event.target.value)} aria-label="Filter by source">
         <option value="all">All sources</option>
-        <option value="inspector">Inspector and legacy reports</option>
+        <option value="inspector">Inspector and older Consumer reports</option>
         <option value="consumer">Consumer cases</option>
       </select>
-      <select className="select-input" value={status} onChange={event => setStatus(event.target.value)} aria-label="Filter by report status">
+      <select className="select-input" value={status} onChange={event => setFilter('status', event.target.value)} aria-label="Filter by report status">
         {LGU_STATUSES.map(filter => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
       </select>
-      {(query || source !== 'all' || status !== 'all') && (
-        <button className="btn btn-outline btn-sm" onClick={() => { setQuery(''); setSource('all'); setStatus('all') }}>
+      {hasFilters && (
+        <button className="btn btn-outline btn-sm" onClick={clearFilters}>
           <FiRotateCcw size={14} /> Clear
         </button>
       )}
@@ -89,36 +96,34 @@ function EscalatedQueue({ requestedSearch, requestedSource }) {
     {source !== 'inspector' && error && (
       <div className="intake-alert" role="alert">Consumer cases: {error} <button onClick={reload}>Retry</button></div>
     )}
-    {waiting && <p role="status">{loadState === 'waiting' ? 'Waiting for a connection to confirm Consumer cases.' : 'Loading Consumer cases…'}</p>}
-    {inspectorLoading && <p role="status">Loading Inspector reports…</p>}
 
-    <section className="bfar-report-board">
-      <div className="bfar-report-board__heading">
-        <h3>Escalated case queue</h3>
-        <span>{rows.length} {rows.length === 1 ? 'case' : 'cases'}</span>
-      </div>
-      {rows.length ? <div className="bfar-report-board__list">
-        {rows.map((row) => (
-          <article className="bfar-report-card escalated-case" key={row.key}>
-            <div className="bfar-report-card__top">
-              <div><strong>{row.sourceLabel}</strong><span>{row.reference}</span></div>
-              <StatusBadge status={row.status} label={row.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : undefined} />
-            </div>
-            <h4>{row.title}</h4>
-            <div className="bfar-report-card__facts">
-              <span><b>Market</b>{row.market}</span>
-              <span><b>Vendor or stall</b>{row.vendor}</span>
-              <span><b>Reason</b>{row.reason}</span>
-            </div>
-            <footer>
-              {row.description && <span>{row.description}</span>}
-              <Link className={`btn btn-sm ${row.type === 'inspector' && row.status !== 'resolved' ? 'btn-primary' : 'btn-outline'}`} to={row.path}>{row.action}</Link>
-            </footer>
-          </article>
-        ))}
-      </div> : !waiting && !inspectorLoading && (
-        <div className="bfar-report-board__empty">No available cases match the selected filters.</div>
-      )}
-    </section>
+    <ReportQueue
+      title="Escalated report queue"
+      count={rows.length}
+      noun="report"
+      loadingText={loadingText}
+      loading={Boolean(loadingText)}
+      groups={groupQueue(rows.map(queueRow), (row) => lguQueueGroup(row.status))}
+      emptyText={hasFilters ? 'No escalated reports match these filters.' : 'No reports have been forwarded to your market yet.'}
+      onClear={hasFilters ? clearFilters : undefined}
+    />
   </>
+}
+
+function queueRow(row) {
+  return {
+    key: row.key,
+    code: row.reference,
+    chip: row.sourceLabel,
+    title: row.title,
+    status: row.status,
+    statusLabel: row.status === 'forwarded-lgu' ? 'Awaiting LGU Action' : undefined,
+    meta: [
+      { label: 'Vendor', value: row.vendor },
+      row.reason !== 'Not recorded' && { label: 'Reason', value: row.reason },
+    ].filter(Boolean),
+    description: distinctDescription(row.title, row.description),
+    path: row.path,
+    action: row.action,
+  }
 }
