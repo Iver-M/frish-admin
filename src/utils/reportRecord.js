@@ -74,7 +74,7 @@ export function normalizeAssessmentEvidence(assessment) {
     ammonia: sensor.ammonia ?? assessment.ammonia ?? null,
     gasResistance: sensor.gasResistance ?? assessment.gasResistance ?? null,
   }
-  const readings = isMadeUpReadings(savedReadings)
+  const readings = isUnmeasured(savedReadings)
     ? { temperature: null, humidity: null, ammonia: null, gasResistance: null }
     : savedReadings
   const hasReading = Object.values(readings).some((value) => value !== null)
@@ -149,11 +149,20 @@ export function reportSourceLabel(report) {
   })[normalizeReportSource(report)] || 'Unknown'
 }
 
-// Without a sensor, older Inspector app versions saved exactly these four
-// values. The Inspector app has the same check in readSavedSensor
-// (src/services/assessmentService.ts).
-function isMadeUpReadings({ temperature, humidity, ammonia, gasResistance }) {
-  return temperature === 0 && humidity === 0 && ammonia === 'Low' && gasResistance === 0
+// Older Inspector app versions saved these readings without measuring the fish.
+const UNMEASURED_READINGS = [
+  // No sensor was connected. The Inspector app has the same check in
+  // readSavedSensor (src/services/assessmentService.ts).
+  { temperature: 0, humidity: 0, ammonia: 'Low', gasResistance: 0 },
+  // A test build copied the sensor's last saved reading, taken before the scan.
+  // The sensor sends no ammonia level, so the app filled in 'Low'.
+  { temperature: 31.43, humidity: 54.05, ammonia: 'Low', gasResistance: 20.44 },
+]
+
+function isUnmeasured(readings) {
+  return UNMEASURED_READINGS.some((unmeasured) => (
+    Object.keys(unmeasured).every((name) => readings[name] === unmeasured[name])
+  ))
 }
 
 function isRemoteEvidenceUrl(value) {

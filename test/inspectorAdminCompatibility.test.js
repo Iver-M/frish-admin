@@ -54,6 +54,17 @@ test('admin treats the readings an old Inspector app made up as not recorded', (
   assert.deepEqual(saved.assessment.sensor, MADE_UP_SENSOR)
 })
 
+test('admin treats the old sensor reading copied into later reports as not recorded', () => {
+  const copied = { temperature: 31.43, humidity: 54.05, ammonia: 'Low', gasResistance: 20.44 }
+  const saved = { assessment: { overallStatus: 'FAIL', shelfLife: 0, sensor: { ...copied } } }
+  const { assessment } = normalizeReportRecord(saved)
+
+  assert.deepEqual(assessment.sensor, NOT_MEASURED)
+  assert.equal(assessment.shelfLife, null)
+  assert.equal(assessment.overallStatus, 'FAIL')
+  assert.deepEqual(saved.assessment.sensor, copied)
+})
+
 test('admin treats a shelf life of 0 without any reading as not recorded', () => {
   for (const sensor of [undefined, {}, NOT_MEASURED]) {
     const { assessment } = normalizeReportRecord({ assessment: { shelfLife: 0, sensor } })
@@ -71,6 +82,7 @@ test('admin keeps a real shelf life beside made-up readings', () => {
 test('admin keeps real readings, including a real zero', () => {
   for (const real of [
     { temperature: 0, humidity: 71, ammonia: 'Low', gasResistance: 18 },
+    { temperature: 31.43, humidity: 54.05, ammonia: 'Low', gasResistance: 20.45 },
     { temperature: 0, humidity: 0, ammonia: 'High', gasResistance: 0 },
     { temperature: 0, humidity: null, ammonia: null, gasResistance: null },
   ]) {
