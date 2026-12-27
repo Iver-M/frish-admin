@@ -74,6 +74,7 @@ function BfarReports() {
     const searchValue = [
       report.id,
       getReportCode(report),
+      report.reportCode,
       report.title,
       report.vendorName,
       report.stallNumber,
